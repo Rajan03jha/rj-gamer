@@ -45,10 +45,14 @@ data class FaceLayout(
     val size: Float = 0.32f,
     val mirror: Boolean = true,
     val visible: Boolean = true,
+    val frame: Long = 0,            // अपलोड किए डिज़ाइन का version, 0 = कोई नहीं
+    val frameScale: Float = 1.2f,   // डिज़ाइन कैमरे से कितना बड़ा
+    val frameOnTop: Boolean = true, // बीच पारदर्शी हो तो ऊपर, वरना पीछे
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("shape", shape).put("x", x.toDouble()).put("y", y.toDouble())
         .put("size", size.toDouble()).put("mirror", mirror).put("visible", visible)
+        .put("frame", frame).put("frameScale", frameScale.toDouble()).put("frameOnTop", frameOnTop)
 
     companion object {
         val SHAPES = listOf("circle", "square", "rounded", "rectangle", "triangle", "hexagon")
@@ -66,6 +70,9 @@ data class FaceLayout(
                 size = num("size", d.size, 0.1f, 0.9f),
                 mirror = o.optBoolean("mirror", d.mirror),
                 visible = o.optBoolean("visible", d.visible),
+                frame = o.optLong("frame", 0),
+                frameScale = num("frameScale", d.frameScale, 1f, 1.8f),
+                frameOnTop = o.optBoolean("frameOnTop", d.frameOnTop),
             )
         }
     }

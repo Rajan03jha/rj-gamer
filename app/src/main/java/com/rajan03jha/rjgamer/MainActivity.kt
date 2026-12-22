@@ -7,6 +7,10 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
+import android.net.Uri
+import java.io.File
 import android.graphics.Color
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
@@ -75,6 +79,7 @@ class MainActivity : Activity() {
         button("▶ लाइव शुरू करें") { start() }
         button("✖ बंद करें") { stopService(Intent(this, StreamService::class.java)) }
         camInfo = text("", 16f)
+        button("📷 गेम के ऊपर कैमरा दिखाने की अनुमति दें") { askOverlay() }
         button("🔄 कैमरा दोबारा चालू करें") {
             if (StreamService.running) command(StreamService.CAMERA_RETRY) else toast("पहले लाइव शुरू करें")
         }
@@ -106,6 +111,31 @@ class MainActivity : Activity() {
         add(pad)
         toggle("कैमरा लाइव पर दिखाएँ", prefs.layout.visible) { change(prefs.layout.copy(visible = it)) }
         toggle("आईने जैसा (mirror)", prefs.layout.mirror) { change(prefs.layout.copy(mirror = it)) }
+
+        text("कैमरे का डिज़ाइन / थीम", 16f)
+        text("बीच से पारदर्शी PNG सबसे अच्छा दिखेगा। साधारण फ़ोटो लगाएँगे तो वह कैमरे के चारों ओर बॉर्डर बनेगी।", 13f)
+        button("🎨 अपना डिज़ाइन अपलोड करें") {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+            @Suppress("DEPRECATION")
+            startActivityForResult(pick, 3)
+        }
+        button("डिज़ाइन हटाएँ") {
+            File(filesDir, FRAME_FILE).delete()
+            change(prefs.layout.copy(frame = 0))
+        }
+        text("डिज़ाइन का साइज़", 14f)
+        add(SeekBar(this).apply {
+            min = 100
+            max = 180
+            progress = (prefs.layout.frameScale * 100).toInt()
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+                    if (fromUser) change(prefs.layout.copy(frameScale = value / 100f))
+                }
+                override fun onStartTrackingTouch(bar: SeekBar) {}
+                override fun onStopTrackingTouch(bar: SeekBar) {}
+            })
+        })
 
         button("🔑 नई गुप्त चाबी बनाएँ (पुराना लिंक बंद)") {
             prefs.newKey()
@@ -145,6 +175,16 @@ class MainActivity : Activity() {
         else "OBS Browser Source में यह लिंक डालें:\n" + all.joinToString("\n")
     }
 
+    private fun askOverlay() {
+        if (android.provider.Settings.canDrawOverlays(this)) return toast("अनुमति पहले से मिली है")
+        startActivity(
+            Intent(
+                android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                android.net.Uri.parse("package:$packageName"),
+            )
+        )
+    }
+
     private fun start() {
         if (StreamService.running) return toast("लाइव पहले से चालू है")
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
@@ -159,6 +199,10 @@ class MainActivity : Activity() {
     }
 
     private fun explain() {
+        if (prefs.camera && !android.provider.Settings.canDrawOverlays(this)) {
+            toast("पहले RJ Gamer को 'Display over other apps' की अनुमति दें, फिर दोबारा शुरू करें")
+            return askOverlay()
+        }
         AlertDialog.Builder(this)
             .setTitle("⚠ ज़रूरी: सिर्फ़ गेम चुनें")
             .setMessage(
@@ -179,10 +223,30 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 3 && resultCode == RESULT_OK) data?.data?.let(::saveFrame)
         if (requestCode != 2 || resultCode != RESULT_OK || data == null) return
         startForegroundService(
             Intent(this, StreamService::class.java).setAction(StreamService.START).putExtra("data", data)
         )
+    }
+
+    /** चुनी हुई तस्वीर को छोटा करके ऐप के अंदर रखता है */
+    private fun saveFrame(uri: Uri) {
+        try {
+            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val f = minOf(1f, 720f / maxOf(info.size.width, info.size.height))
+                decoder.setTargetSize(
+                    maxOf(1, (info.size.width * f).toInt()), maxOf(1, (info.size.height * f).toInt())
+                )
+            }
+            File(filesDir, FRAME_FILE).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            val onTop = Color.alpha(bitmap.getPixel(bitmap.width / 2, bitmap.height / 2)) < 128
+            change(prefs.layout.copy(frame = System.currentTimeMillis(), frameOnTop = onTop))
+            toast("डिज़ाइन लग गया")
+        } catch (e: Exception) {
+            toast("यह तस्वीर नहीं खुली, दूसरी चुनें")
+        }
     }
 
     private fun <T : View> add(view: T): T {

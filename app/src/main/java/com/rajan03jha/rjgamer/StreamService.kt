@@ -60,6 +60,8 @@ class StreamService : Service() {
     private var cameraHelper: SurfaceTextureHelper? = null
     private var cameraSource: VideoSource? = null
     private var cameraTrack: VideoTrack? = null
+    @Volatile private var bubble: CameraBubble? = null
+    private val main = Handler(android.os.Looper.getMainLooper())
     private var audioSource: AudioSource? = null
     private var audioTrack: AudioTrack? = null
 
@@ -105,7 +107,10 @@ class StreamService : Service() {
             STOP -> stopSelf()
             TOGGLE_SCREEN -> handler.post { manualHidden = !manualHidden; apply() }
             TOGGLE_MIC -> handler.post { micOff = !micOff; apply() }
-            LAYOUT -> handler.post { sendState() }
+            LAYOUT -> {
+                showBubble()
+                handler.post { sendState() }
+            }
             CAMERA_RETRY -> if (running) {
                 // ऐप सामने है, इसलिए कैमरे की अनुमति दोबारा ली जा सकती है
                 runCatching { goForeground() }.onFailure { cameraStatus = "Error: ${it.message}" }
@@ -243,6 +248,7 @@ class StreamService : Service() {
             assets.open("viewer.html").readBytes(),
             assets.open("logo.svg").readBytes(),
             { prefs.key },
+            { java.io.File(filesDir, FRAME_FILE).takeIf { it.isFile }?.readBytes() },
             ::answerOffer,
         ).also { it.start() }
         apply()
@@ -268,10 +274,32 @@ class StreamService : Service() {
         })
         cameraHelper = SurfaceTextureHelper.create("rj-camera", eglBase.eglBaseContext)
         val source = f.createVideoSource(false).also { cameraSource = it }
-        capturer.initialize(cameraHelper, applicationContext, source.capturerObserver)
+        // फ़्रेम लाइव के साथ फ़ोन वाले छोटे कैमरे को भी
+        val observer = object : CapturerObserver {
+            override fun onCapturerStarted(success: Boolean) {
+                source.capturerObserver.onCapturerStarted(success)
+                if (!success) cameraStatus = "कैमरा शुरू नहीं हुआ"
+            }
+            override fun onCapturerStopped() = source.capturerObserver.onCapturerStopped()
+            override fun onFrameCaptured(frame: VideoFrame) {
+                cameraFrames++
+                bubble?.onFrame(frame)
+                source.capturerObserver.onFrameCaptured(frame)
+            }
+        }
+        capturer.initialize(cameraHelper, applicationContext, observer)
         capturer.startCapture(640, 480, 30) // छोटा रखा है ताकि गेम पर बोझ न पड़े
         cameraCapturer = capturer
-        cameraTrack = f.createVideoTrack("cam", source).also { track -> track.addSink { cameraFrames++ } }
+        cameraTrack = f.createVideoTrack("cam", source)
+        bubble = CameraBubble(this, eglBase.eglBaseContext)
+        showBubble()
+    }
+
+    private fun showBubble() {
+        main.post {
+            if (running) runCatching { bubble?.show(prefs.layout) }
+                .onFailure { Log.w("RJGamer", "bubble", it) }
+        }
     }
 
     private fun retryCamera() {
@@ -290,6 +318,7 @@ class StreamService : Service() {
                 capturer.stopCapture()
                 cameraStatus = "खुल रहा है…"
                 capturer.startCapture(640, 480, 30)
+                showBubble()
             }
         }.onFailure { cameraStatus = "Error: ${it.message}" }
         apply()
@@ -492,6 +521,7 @@ class StreamService : Service() {
                 val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
                 handler.post {
                     runCatching { prefs.layout = FaceLayout.fromJson(JSONObject(String(bytes))) }
+                    showBubble()
                 }
             }
         })
@@ -502,6 +532,9 @@ class StreamService : Service() {
         running = false
         server?.stop()
         modeListener?.let { getSystemService(AudioManager::class.java).removeOnModeChangedListener(it) }
+        val oldBubble = bubble
+        bubble = null
+        oldBubble?.release() // main thread पर, EGL छोड़ने से पहले
         handler.post {
             runCatching {
                 closePeer()

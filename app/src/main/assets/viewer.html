@@ -9,7 +9,10 @@
   #stage{position:fixed;inset:0}
   #screen{width:100%;height:100%;object-fit:contain;background:#000}
   #face{position:absolute;transform:translate(-50%,-50%);cursor:move;touch-action:none}
-  #cam{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+  #cam{width:100%;height:100%;object-fit:cover;display:block}
+  #clip,#back,#front{position:absolute;pointer-events:none}
+  #clip{left:50%;top:50%;transform:translate(-50%,-50%)}
+  #back,#front{left:0;top:0;width:100%;height:100%}
   #card{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0d1020;text-align:center}
   #card img{width:min(40vw,40vh)}
   #name{font-size:7vh;font-weight:800;margin-top:2vh}
@@ -23,7 +26,7 @@
 <div id="stage">
   <video id="screen" autoplay muted playsinline></video>
   <div id="card"><img src="/logo.svg" alt="RJ Gamer"><div id="name">RJ GAMER</div><div id="by">RAJAN03JHA</div><div id="msg">जुड़ रहा है…</div></div>
-  <div id="face" hidden><video id="cam" autoplay muted playsinline></video></div>
+  <div id="face" hidden><img id="back" alt=""><div id="clip"><video id="cam" autoplay muted playsinline></video></div><img id="front" alt=""></div>
   <audio id="audio" autoplay></audio>
   <button id="sound">🔊 आवाज़ चालू करें</button>
 </div>
@@ -44,10 +47,19 @@ function render() {
   if (reason) msg.textContent = texts[reason] || '';
   if (!layout) return;
   const h = layout.size * innerHeight, w = layout.shape === 'rectangle' ? h * 4 / 3 : h;
-  Object.assign(face.style, {width:w+'px', height:h+'px', left:layout.x*100+'%', top:layout.y*100+'%',
-    clipPath:shapes[layout.shape] || 'none'});
+  const k = layout.frame ? layout.frameScale : 1, clip = shapes[layout.shape] || 'none';
+  Object.assign(face.style, {width:w*k+'px', height:h*k+'px', left:layout.x*100+'%', top:layout.y*100+'%'});
+  Object.assign($('clip').style, {width:w+'px', height:h+'px', clipPath:clip});
+  const back = $('back'), front = $('front');
+  back.style.clipPath = clip;
+  back.hidden = !layout.frame || layout.frameOnTop;
+  front.hidden = !layout.frame || !layout.frameOnTop;
+  const src = layout.frame ? '/frame?k=' + encodeURIComponent(key) + '&v=' + layout.frame : '';
+  for (const img of [back, front])
+    if (img.getAttribute('src') !== src) src ? img.setAttribute('src', src) : img.removeAttribute('src');
   cam.style.transform = layout.mirror ? 'scaleX(-1)' : 'none';
   face.hidden = !state.camera || !layout.visible || reason === 'manual';
+  if (!face.hidden && cam.paused) cam.play().catch(() => {});
 }
 
 function retry(text) {
@@ -118,6 +130,20 @@ face.addEventListener('dblclick', () => {
 });
 addEventListener('resize', render);
 connect();
+
+// जाँच के लिए: लिंक के आखिर में &debug=1 जोड़ें
+if (new URLSearchParams(location.search).has('debug')) {
+  const d = document.body.appendChild(document.createElement('pre'));
+  d.style.cssText = 'position:fixed;left:0;top:0;margin:0;padding:8px;background:#000c;font-size:3vh';
+  setInterval(async () => {
+    let t = 'camera=' + state.camera + ' visible=' + (layout && layout.visible) + ' hidden=' + state.reason;
+    if (pc) (await pc.getStats()).forEach(r => {
+      if (r.type === 'inbound-rtp' && r.kind === 'video')
+        t += '\nvideo mid=' + r.mid + ' frames=' + (r.framesDecoded || 0) + ' ' + (r.frameWidth || 0) + 'x' + (r.frameHeight || 0);
+    });
+    d.textContent = t;
+  }, 1000);
+}
 </script>
 </body>
 </html>
