@@ -117,7 +117,10 @@ class CamOnlyService : Service() {
         camera.startCapture(640, 480, 30)
 
         // ऐप में आकार / साइज़ / डिज़ाइन बदलते ही लागू
-        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> bubble?.show(prefs.layout) }
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == "cameraLocked") goForeground() // ऐप से लॉक बदला: notification भी बदले
+            else if (key == "layout") bubble?.show(prefs.layout)
+        }
         prefsListener = listener
         getSharedPreferences("rj", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(listener)
 
