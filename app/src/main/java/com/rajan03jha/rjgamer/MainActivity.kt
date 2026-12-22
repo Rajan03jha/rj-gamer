@@ -31,6 +31,15 @@ class MainActivity : Activity() {
     private lateinit var link: TextView
     private lateinit var pad: LayoutPad
     private lateinit var column: LinearLayout
+    private lateinit var camInfo: TextView
+    private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            camInfo.text = if (!StreamService.running) "कैमरा status: लाइव बंद है"
+            else "कैमरा status: ${StreamService.cameraStatus} (frames: ${StreamService.cameraFrames})"
+            ticker.postDelayed(this, 1000)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -65,6 +74,10 @@ class MainActivity : Activity() {
         }
         button("▶ लाइव शुरू करें") { start() }
         button("✖ बंद करें") { stopService(Intent(this, StreamService::class.java)) }
+        camInfo = text("", 16f)
+        button("🔄 कैमरा दोबारा चालू करें") {
+            if (StreamService.running) command(StreamService.CAMERA_RETRY) else toast("पहले लाइव शुरू करें")
+        }
 
         text("क्वालिटी (अगली बार शुरू करने पर लागू)", 16f)
         spinner(QUALITIES.map { it.label }, prefs.quality) { prefs.quality = it }
@@ -104,6 +117,12 @@ class MainActivity : Activity() {
         super.onResume()
         pad.layout = prefs.layout // लैपटॉप से बदला हो तो
         showLinks()
+        ticker.post(tick)
+    }
+
+    override fun onPause() {
+        ticker.removeCallbacks(tick)
+        super.onPause()
     }
 
     private fun change(layout: FaceLayout) {

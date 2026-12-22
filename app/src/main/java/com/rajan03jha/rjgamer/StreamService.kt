@@ -38,7 +38,10 @@ class StreamService : Service() {
         const val TOGGLE_SCREEN = "screen"
         const val TOGGLE_MIC = "mic"
         const val LAYOUT = "layout"
+        const val CAMERA_RETRY = "camera"
         @Volatile var running = false
+        @Volatile var cameraStatus = ""
+        @Volatile var cameraFrames = 0L
     }
 
     private lateinit var thread: HandlerThread
@@ -103,6 +106,11 @@ class StreamService : Service() {
             TOGGLE_SCREEN -> handler.post { manualHidden = !manualHidden; apply() }
             TOGGLE_MIC -> handler.post { micOff = !micOff; apply() }
             LAYOUT -> handler.post { sendState() }
+            CAMERA_RETRY -> if (running) {
+                // ऐप सामने है, इसलिए कैमरे की अनुमति दोबारा ली जा सकती है
+                runCatching { goForeground() }.onFailure { cameraStatus = "Error: ${it.message}" }
+                handler.post { retryCamera() }
+            }
         }
         if (!running) stopSelf()
         return START_NOT_STICKY
@@ -219,7 +227,13 @@ class StreamService : Service() {
         }
 
         // 3) Face cam
-        if (prefs.camera && has(android.Manifest.permission.CAMERA)) startCamera(f, eglBase)
+        when {
+            !prefs.camera -> cameraStatus = "बंद है: 'फेस कैम' switch चालू करके लाइव दोबारा शुरू करें"
+            !has(android.Manifest.permission.CAMERA) ->
+                cameraStatus = "अनुमति नहीं है: Settings → Apps → RJ Gamer → Permissions → Camera"
+            else -> runCatching { startCamera(f, eglBase) }
+                .onFailure { cameraStatus = "Error: ${it.message}" }
+        }
 
         watchCalls()
         keepAwake()
@@ -237,14 +251,48 @@ class StreamService : Service() {
     private fun startCamera(f: PeerConnectionFactory, eglBase: EglBase) {
         val cameras = Camera2Enumerator(this)
         val name = cameras.deviceNames.firstOrNull { cameras.isFrontFacing(it) }
-            ?: cameras.deviceNames.firstOrNull() ?: return
-        val capturer = cameras.createCapturer(name, null) ?: return
+            ?: cameras.deviceNames.firstOrNull()
+        if (name == null) {
+            cameraStatus = "फ़ोन में कोई कैमरा नहीं मिला"
+            return
+        }
+        cameraStatus = "खुल रहा है…"
+        cameraFrames = 0
+        val capturer = cameras.createCapturer(name, object : CameraVideoCapturer.CameraEventsHandler {
+            override fun onCameraError(error: String) { cameraStatus = "Error: $error" }
+            override fun onCameraDisconnected() { cameraStatus = "दूसरे ऐप या सिस्टम ने कैमरा ले लिया" }
+            override fun onCameraFreezed(error: String) { cameraStatus = "अटक गया: $error" }
+            override fun onCameraOpening(camera: String) {}
+            override fun onFirstFrameAvailable() { cameraStatus = "चालू" }
+            override fun onCameraClosed() {}
+        })
         cameraHelper = SurfaceTextureHelper.create("rj-camera", eglBase.eglBaseContext)
         val source = f.createVideoSource(false).also { cameraSource = it }
         capturer.initialize(cameraHelper, applicationContext, source.capturerObserver)
         capturer.startCapture(640, 480, 30) // छोटा रखा है ताकि गेम पर बोझ न पड़े
         cameraCapturer = capturer
-        cameraTrack = f.createVideoTrack("cam", source)
+        cameraTrack = f.createVideoTrack("cam", source).also { track -> track.addSink { cameraFrames++ } }
+    }
+
+    private fun retryCamera() {
+        val capturer = cameraCapturer
+        runCatching {
+            if (capturer == null) {
+                val f = factory ?: return
+                val eglBase = egl ?: return
+                if (!has(android.Manifest.permission.CAMERA)) {
+                    cameraStatus = "अनुमति नहीं है"
+                    return
+                }
+                startCamera(f, eglBase)
+                closePeer() // लैपटॉप दोबारा जुड़ेगा और कैमरा भी लेगा
+            } else {
+                capturer.stopCapture()
+                cameraStatus = "खुल रहा है…"
+                capturer.startCapture(640, 480, 30)
+            }
+        }.onFailure { cameraStatus = "Error: ${it.message}" }
+        apply()
     }
 
     /**
