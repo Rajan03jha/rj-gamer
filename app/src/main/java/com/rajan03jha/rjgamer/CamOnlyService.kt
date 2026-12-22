@@ -8,7 +8,6 @@ import android.app.Service
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
-import android.content.res.Configuration
 import android.hardware.camera2.CameraManager
 import android.os.Handler
 import android.os.IBinder
@@ -34,7 +33,6 @@ class CamOnlyService : Service() {
     private lateinit var prefs: Prefs
     private var prefsListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var availability: CameraManager.AvailabilityCallback? = null
-    private var orientation = 0
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -42,6 +40,10 @@ class CamOnlyService : Service() {
         if (intent == null || intent.action == STOP) {
             stopSelf()
             return START_NOT_STICKY
+        }
+        if (intent.action == TOGGLE_LOCK) {
+            Prefs(this).let { it.cameraLocked = !it.cameraLocked }
+            if (capturer != null) goForeground() // notification का बटन बदलें
         }
         if (capturer != null) return START_NOT_STICKY
         try {
@@ -69,6 +71,17 @@ class CamOnlyService : Service() {
             .setContentText("कैमरे को उँगली से कहीं भी खिसकाएँ")
             .setContentIntent(app)
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(
+                Notification.Action.Builder(
+                    null,
+                    if (Prefs(this).cameraLocked) "🔓 खोलें" else "🔒 लॉक करें",
+                    PendingIntent.getService(
+                        this, 12, Intent(this, CamOnlyService::class.java).setAction(TOGGLE_LOCK),
+                        PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                ).build()
+            )
             .addAction(Notification.Action.Builder(null, "✖ बंद करें", stop).build())
             .build()
         startForeground(2, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
@@ -80,7 +93,6 @@ class CamOnlyService : Service() {
         )
         prefs = Prefs(this)
         val base = EglBase.create().also { egl = it }
-        orientation = resources.configuration.orientation
 
         val cameras = Camera2Enumerator(this)
         val front = cameras.deviceNames.firstOrNull { cameras.isFrontFacing(it) } ?: cameras.deviceNames.first()
@@ -129,18 +141,6 @@ class CamOnlyService : Service() {
         }.onFailure { Log.w("RJGamer", "camera restart", it) }
     }
 
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        if (newConfig.orientation == orientation) return
-        orientation = newConfig.orientation
-        val base = egl ?: return
-        val old = bubble ?: return
-        // घुमाने पर खिसकाया हुआ कैमरा स्क्रीन से बाहर न रह जाए, इसलिए दोबारा बनाएँ
-        bubble = null
-        old.release()
-        bubble = CameraBubble(this, base.eglBaseContext).also { it.show(prefs.layout) }
-    }
-
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)
         availability?.let { getSystemService(CameraManager::class.java).unregisterAvailabilityCallback(it) }
@@ -160,5 +160,6 @@ class CamOnlyService : Service() {
 
     companion object {
         const val STOP = "stop"
+        const val TOGGLE_LOCK = "lock"
     }
 }

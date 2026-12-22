@@ -28,6 +28,21 @@ class Prefs(context: Context) {
         get() = p.getBoolean("camera", true)
         set(v) = p.edit().putBoolean("camera", v).apply()
 
+    var cameraLocked: Boolean
+        get() = p.getBoolean("cameraLocked", false)
+        set(v) = p.edit().putBoolean("cameraLocked", v).apply()
+
+    /** तैरते कैमरे की जगह (0..1), सीधे और आड़े की अलग-अलग */
+    fun bubblePosition(landscape: Boolean): Pair<Float, Float> {
+        val key = if (landscape) "Land" else "Port"
+        return p.getFloat("bubbleX$key", 0.05f) to p.getFloat("bubbleY$key", 0.08f)
+    }
+
+    fun saveBubblePosition(landscape: Boolean, x: Float, y: Float) {
+        val key = if (landscape) "Land" else "Port"
+        p.edit().putFloat("bubbleX$key", x).putFloat("bubbleY$key", y).apply()
+    }
+
     var gameAudio: Boolean
         get() = p.getBoolean("gameAudio", true)
         set(v) = p.edit().putBoolean("gameAudio", v).apply()

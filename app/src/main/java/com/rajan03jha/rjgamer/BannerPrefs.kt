@@ -19,6 +19,8 @@ class BannerPrefs(private val context: Context) {
     fun textSize(slot: Int) = store.getInt("size$slot", 18)
     /** फ़ोन की छोटी भुजा का कितना प्रतिशत चौड़ा */
     fun width(slot: Int) = store.getInt("width$slot", 90)
+    /** 0 = लिखावट, 1 = अपलोड की हुई फ़ोटो */
+    fun mode(slot: Int) = store.getInt("mode$slot", 0)
     fun image(slot: Int) = store.getLong("image$slot", 0L)
     fun imageFile(slot: Int) = File(context.filesDir, "banner$slot.png")
 
@@ -52,6 +54,8 @@ class BannerPrefs(private val context: Context) {
     private fun key(slot: Int, landscape: Boolean) = "$slot${if (landscape) "land" else "port"}"
 
     companion object {
+        const val BLACK = 0
+        const val WHITE = 6
         val DEFAULT_TEXT = listOf("🔴 LIVE • RJ Gamer", "👍 Like • Share • Subscribe")
         val BACKGROUND_NAMES = listOf("काला", "लाल", "नारंगी", "हरा", "नीला", "बैंगनी", "सफ़ेद", "बिना रंग (पारदर्शी)")
         val BACKGROUNDS = listOf(

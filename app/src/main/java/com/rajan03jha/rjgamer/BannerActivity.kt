@@ -64,33 +64,71 @@ class BannerActivity : Activity() {
     private fun section(slot: Int) {
         text(if (slot == 0) "⬆ ऊपर वाला बैनर" else "⬇ नीचे वाला बैनर", 20f)
         toggle("दिखाएँ", prefs.on(slot)) { prefs.set("on$slot", it) }
-        add(EditText(this).apply {
-            hint = "बैनर पर क्या लिखना है"
-            setText(prefs.text(slot))
-            maxLines = 3
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable?) = prefs.set("text$slot", s.toString())
-            })
-        })
-        text("पीछे का रंग", 14f)
-        spinner(BannerPrefs.BACKGROUND_NAMES, prefs.background(slot)) { prefs.set("bg$slot", it) }
-        text("लिखावट का रंग", 14f)
-        spinner(BannerPrefs.TEXT_NAMES, prefs.textColor(slot)) { prefs.set("fg$slot", it) }
-        text("लिखावट का साइज़", 14f)
-        seek(10, 40, prefs.textSize(slot)) { prefs.set("size$slot", it) }
+        text("बैनर का मोड", 14f)
+        val textMode = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val photoMode = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        fun showMode(mode: Int) {
+            textMode.visibility = if (mode == 0) View.VISIBLE else View.GONE
+            photoMode.visibility = if (mode == 1) View.VISIBLE else View.GONE
+        }
+        spinner(listOf("✏️ लिखावट (Text)", "🖼 फ़ोटो अपलोड (Upload)"), prefs.mode(slot)) {
+            prefs.set("mode$slot", it)
+            showMode(it)
+        }
         text("बैनर की चौड़ाई", 14f)
         seek(20, 100, prefs.width(slot)) { prefs.set("width$slot", it) }
-        button("🖼 अपनी फ़ोटो को बैनर बनाएँ") {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-            @Suppress("DEPRECATION")
-            startActivityForResult(pick, slot)
+        add(textMode)
+        add(photoMode)
+        showMode(prefs.mode(slot))
+
+        into(textMode) {
+            add(EditText(this).apply {
+                hint = "बैनर पर क्या लिखना है"
+                setText(prefs.text(slot))
+                maxLines = 3
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: Editable?) = prefs.set("text$slot", s.toString())
+                })
+            })
+            lateinit var back: Spinner
+            lateinit var front: Spinner
+            button("⚫ काला बैकग्राउंड, सफ़ेद लिखावट") {
+                back.setSelection(BannerPrefs.BLACK)
+                front.setSelection(0)
+            }
+            button("⚪ सफ़ेद बैकग्राउंड, काली लिखावट") {
+                back.setSelection(BannerPrefs.WHITE)
+                front.setSelection(1)
+            }
+            text("पीछे का रंग", 14f)
+            back = spinner(BannerPrefs.BACKGROUND_NAMES, prefs.background(slot)) { prefs.set("bg$slot", it) }
+            text("लिखावट का रंग", 14f)
+            front = spinner(BannerPrefs.TEXT_NAMES, prefs.textColor(slot)) { prefs.set("fg$slot", it) }
+            text("लिखावट का साइज़", 14f)
+            seek(10, 40, prefs.textSize(slot)) { prefs.set("size$slot", it) }
         }
-        button("फ़ोटो हटाएँ (लिखावट वापस)") {
-            prefs.imageFile(slot).delete()
-            prefs.set("image$slot", 0L)
+        into(photoMode) {
+            button("🖼 फ़ोटो चुनें") {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                @Suppress("DEPRECATION")
+                startActivityForResult(pick, slot)
+            }
+            button("फ़ोटो हटाएँ") {
+                prefs.imageFile(slot).delete()
+                prefs.set("image$slot", 0L)
+            }
+            text("फ़ोटो न चुनी हो तो लिखावट वाला बैनर ही दिखेगा।", 13f)
         }
+    }
+
+    /** इस बीच बने सारे view दिए हुए डिब्बे में जाएँ */
+    private fun into(box: LinearLayout, build: () -> Unit) {
+        val outer = column
+        column = box
+        build()
+        column = outer
     }
 
     override fun onResume() {

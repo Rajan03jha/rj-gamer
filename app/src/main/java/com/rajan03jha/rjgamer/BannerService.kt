@@ -99,7 +99,7 @@ class BannerService : Service() {
 
     private fun show(slot: Int) {
         if (!prefs.on(slot)) return remove(slot)
-        val image = prefs.image(slot)
+        val image = if (prefs.mode(slot) == 1) prefs.image(slot) else 0L
         // फ़ोटो बदली तो नया view बनाएँ
         if (banners[slot]?.image != image) remove(slot)
         val banner = banners[slot] ?: create(slot, image)

@@ -38,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var pad: LayoutPad
     private lateinit var column: LinearLayout
     private lateinit var camInfo: TextView
+    private lateinit var camLock: Switch
     private val ticker = android.os.Handler(android.os.Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -83,6 +84,7 @@ class MainActivity : Activity() {
         button("🤳 सिर्फ़ कैमरा चालू करें (बिना OBS)") { startCameraOnly() }
         button("सिर्फ़ कैमरा बंद करें") { stopCameraOnly() }
         button("🏷️ बैनर (ऊपर / नीचे, लॉक के साथ)") { startActivity(Intent(this, BannerActivity::class.java)) }
+        camLock = toggle("🔒 कैमरा लॉक (उँगली लगने पर न हिले)", prefs.cameraLocked) { prefs.cameraLocked = it }
         camInfo = text("", 16f)
         button("📷 गेम के ऊपर कैमरा दिखाने की अनुमति दें") { askOverlay() }
         button("🔄 कैमरा दोबारा चालू करें") {
@@ -150,6 +152,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        camLock.isChecked = prefs.cameraLocked // notification से बदला हो तो
         pad.layout = prefs.layout // लैपटॉप से बदला हो तो
         showLinks()
         ticker.post(tick)
