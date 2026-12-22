@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RJ Gamer Live</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;color:#fff}
+  #stage{position:fixed;inset:0}
+  #screen{width:100%;height:100%;object-fit:contain;background:#000}
+  #face{position:absolute;transform:translate(-50%,-50%);cursor:move;touch-action:none}
+  #cam{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+  #card{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#0d1020;text-align:center}
+  #card img{width:min(40vw,40vh)}
+  #name{font-size:7vh;font-weight:800;margin-top:2vh}
+  #by{font-size:3vh;color:#ff7a18;letter-spacing:.2em}
+  #msg{font-size:4vh;margin-top:3vh}
+  #sound{position:absolute;left:12px;top:12px;padding:10px 16px;font-size:16px;display:none}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div id="stage">
+  <video id="screen" autoplay muted playsinline></video>
+  <div id="card"><img src="/logo.svg" alt="RJ Gamer"><div id="name">RJ GAMER</div><div id="by">RAJAN03JHA</div><div id="msg">जुड़ रहा है…</div></div>
+  <div id="face" hidden><video id="cam" autoplay muted playsinline></video></div>
+  <audio id="audio" autoplay></audio>
+  <button id="sound">🔊 आवाज़ चालू करें</button>
+</div>
+<script>
+const key = new URLSearchParams(location.search).get('k') || '';
+const $ = id => document.getElementById(id);
+const screenV = $('screen'), cam = $('cam'), face = $('face'), card = $('card'), msg = $('msg'), audio = $('audio'), sound = $('sound');
+const shapes = {circle:'ellipse(50% 50%)', square:'none', rectangle:'none', rounded:'inset(0 round 18%)',
+  triangle:'polygon(50% 0,100% 100%,0 100%)', hexagon:'polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)'};
+const order = ['circle','square','rounded','rectangle','triangle','hexagon'];
+let pc, channel, timer, layout, state = {reason:'manual', camera:false};
+
+const texts = {manual:'जल्द शुरू होगा'};
+
+function render() {
+  const reason = state.reason;
+  card.hidden = !reason;
+  if (reason) msg.textContent = texts[reason] || '';
+  if (!layout) return;
+  const h = layout.size * innerHeight, w = layout.shape === 'rectangle' ? h * 4 / 3 : h;
+  Object.assign(face.style, {width:w+'px', height:h+'px', left:layout.x*100+'%', top:layout.y*100+'%',
+    clipPath:shapes[layout.shape] || 'none'});
+  cam.style.transform = layout.mirror ? 'scaleX(-1)' : 'none';
+  face.hidden = !state.camera || !layout.visible || reason === 'manual';
+}
+
+function retry(text) {
+  clearTimeout(timer);
+  if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
+  card.hidden = false; face.hidden = true; msg.textContent = text;
+  timer = setTimeout(connect, 2500);
+}
+
+async function connect() {
+  const me = pc = new RTCPeerConnection({iceServers: []});
+  channel = me.createDataChannel('ctl');
+  channel.onmessage = e => { const s = JSON.parse(e.data); state = s; if (!drag) layout = s.layout; render(); };
+  const s = me.addTransceiver('video', {direction:'recvonly'});
+  const c = me.addTransceiver('video', {direction:'recvonly'});
+  const a = me.addTransceiver('audio', {direction:'recvonly'});
+  // थोड़ा सा buffer: Wi-Fi के झटकों से वीडियो न अटके
+  for (const t of [s, c, a]) if ('jitterBufferTarget' in t.receiver) t.receiver.jitterBufferTarget = 120;
+  screenV.srcObject = new MediaStream([s.receiver.track]);
+  cam.srcObject = new MediaStream([c.receiver.track]);
+  audio.srcObject = new MediaStream([a.receiver.track]);
+  me.onconnectionstatechange = () => {
+    if (['failed','disconnected','closed'].includes(me.connectionState)) retry('दोबारा जुड़ रहा है…');
+  };
+  try {
+    await me.setLocalDescription(await me.createOffer());
+    await new Promise(done => {
+      if (me.iceGatheringState === 'complete') return done();
+      me.addEventListener('icegatheringstatechange', () => me.iceGatheringState === 'complete' && done());
+      setTimeout(done, 1500);
+    });
+    const res = await fetch('/offer?k=' + encodeURIComponent(key), {method:'POST', body:me.localDescription.sdp});
+    if (res.status === 403) { msg.textContent = 'लिंक की चाबी गलत है। फ़ोन से नया लिंक लें।'; return; }
+    if (res.status === 409) return retry('कोई और स्क्रीन पहले से जुड़ी है…');
+    if (!res.ok) throw new Error(res.status);
+    await me.setRemoteDescription({type:'answer', sdp: await res.text()});
+    for (const v of [screenV, cam]) v.play().catch(() => {});
+    audio.play().then(() => sound.style.display = 'none').catch(() => sound.style.display = 'block');
+    timer = setTimeout(() => { if (me.connectionState !== 'connected') retry('जुड़ नहीं पाया, फिर कोशिश…'); }, 10000);
+  } catch (e) {
+    if (pc === me) retry('फ़ोन नहीं मिला। फ़ोन में लाइव शुरू करें।');
+  }
+}
+
+sound.onclick = () => audio.play().then(() => sound.style.display = 'none');
+
+// माउस से खींचें = जगह, पहिया = साइज़, डबल क्लिक = आकार
+let drag = false;
+function send() { render(); if (channel && channel.readyState === 'open') channel.send(JSON.stringify(layout)); }
+face.addEventListener('pointerdown', e => { drag = true; face.setPointerCapture(e.pointerId); });
+face.addEventListener('pointermove', e => {
+  if (!drag || !layout) return;
+  layout.x = Math.min(1, Math.max(0, e.clientX / innerWidth));
+  layout.y = Math.min(1, Math.max(0, e.clientY / innerHeight));
+  render();
+});
+for (const n of ['pointerup','pointercancel']) face.addEventListener(n, () => { if (drag) { drag = false; send(); } });
+face.addEventListener('wheel', e => {
+  e.preventDefault();
+  if (!layout) return;
+  layout.size = Math.min(.9, Math.max(.1, layout.size - Math.sign(e.deltaY) * .02));
+  send();
+}, {passive:false});
+face.addEventListener('dblclick', () => {
+  if (!layout) return;
+  layout.shape = order[(order.indexOf(layout.shape) + 1) % order.length];
+  send();
+});
+addEventListener('resize', render);
+connect();
+</script>
+</body>
+</html>

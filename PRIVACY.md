@@ -1,0 +1,26 @@
+# RJ Gamer: Privacy Policy / प्राइवेसी पॉलिसी
+
+Developer: **RAJAN03JHA** · Effective: 22 December 2026
+
+## हिंदी
+**हम आपका कोई डेटा इकट्ठा नहीं करते।** ऐप में कोई अकाउंट, विज्ञापन, analytics या हमारा सर्वर नहीं है।
+
+| चीज़ | क्यों | कहाँ जाती है |
+|---|---|---|
+| चुने हुए ऐप की स्क्रीन | लाइव दिखाने के लिए | सिर्फ़ आपके लोकल नेटवर्क पर, आपके कंप्यूटर तक |
+| गेम/मीडिया की आवाज़ और माइक | लाइव आवाज़ | वही |
+| फ्रंट कैमरा (बंद कर सकते हैं) | फेस कैम | वही |
+| सेटिंग और लिंक की चाबी | ऐप चलाने के लिए | सिर्फ़ आपके फ़ोन में |
+
+- ऐप कुछ भी रिकॉर्ड या सेव नहीं करता।
+- कॉल का पता सिर्फ़ फ़ोन के audio mode से चलता है। ऐप कॉल, नंबर, कॉन्टैक्ट या मैसेज नहीं पढ़ता। कॉल के दौरान माइक म्यूट रहता है।
+- वीडियो और आवाज़ एन्क्रिप्टेड (WebRTC DTLS-SRTP) जाती है। कनेक्शन शुरू करने वाला पेज साधारण HTTP है, इसलिए **सिर्फ़ अपने भरोसेमंद Wi-Fi, hotspot या USB** पर चलाएँ। पब्लिक Wi-Fi पर न चलाएँ।
+- लिंक किसी को न दिखाएँ (लाइव पर भी नहीं)। दिख जाए तो ऐप में नई चाबी बनाकर लाइव दोबारा शुरू करें।
+- आप OBS से जहाँ लाइव करते हैं (YouTube आदि), वहाँ उस सेवा की पॉलिसी लागू होती है।
+
+**सीमाएँ:** प्राइवेसी तभी है जब आप "एक ऐप" चुनें, "पूरी स्क्रीन" नहीं। गेम के **अंदर** दिखने वाली चीज़ें (in-game chat, नाम) लाइव पर दिखेंगी। स्पीकर पर बजने वाली आवाज़ माइक पकड़ सकता है, इसलिए हेडफ़ोन लगाएँ।
+
+## English
+**We collect no data.** No accounts, ads, analytics or developer servers. The selected app's screen, game/media audio, microphone and (optionally) front camera are sent only over your local network to your own computer. Nothing is recorded or stored; only settings and the link key are kept on the phone. Calls are detected from the phone's audio mode alone (no call logs, numbers, contacts or messages are read), and the mic is muted during a call. Media is encrypted (DTLS-SRTP); signalling is plain HTTP, so use only a trusted network. Choose "a single app", never "entire screen". Whatever you stream onward through OBS is covered by that platform's policy.
+
+Questions: open an issue on this GitHub repository.

@@ -1,0 +1,29 @@
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+android {
+    namespace = "com.rajan03jha.rjgamer"
+    compileSdk = 35
+
+    defaultConfig {
+        applicationId = "com.rajan03jha.rjgamer"
+        minSdk = 34          // Android 14: single-app screen sharing (privacy)
+        targetSdk = 34
+        versionCode = 1
+        versionName = "1.0"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    // Google WebRTC, prebuilt by LiveKit (BSD licence)
+    implementation("io.github.webrtc-sdk:android-prefixed:150.7871.10")
+}
