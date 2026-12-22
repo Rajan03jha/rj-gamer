@@ -30,6 +30,8 @@ import android.widget.Toast
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
+private const val CAMERA_ONLY_REQUEST = 77
+
 class MainActivity : Activity() {
     private lateinit var prefs: Prefs
     private lateinit var link: TextView
@@ -78,6 +80,8 @@ class MainActivity : Activity() {
         }
         button("▶ लाइव शुरू करें") { start() }
         button("✖ बंद करें") { stopService(Intent(this, StreamService::class.java)) }
+        button("🤳 सिर्फ़ कैमरा चालू करें (बिना OBS)") { startCameraOnly() }
+        button("सिर्फ़ कैमरा बंद करें") { stopCameraOnly() }
         camInfo = text("", 16f)
         button("📷 गेम के ऊपर कैमरा दिखाने की अनुमति दें") { askOverlay() }
         button("🔄 कैमरा दोबारा चालू करें") {
@@ -185,8 +189,30 @@ class MainActivity : Activity() {
         )
     }
 
+    private fun startCameraOnly() {
+        if (StreamService.running) return toast("पहले लाइव को '✖ बंद करें' से बंद करें")
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+            toast("कैमरे की अनुमति दें, फिर यही बटन दोबारा दबाएँ")
+            return requestPermissions(
+                arrayOf(Manifest.permission.CAMERA, Manifest.permission.POST_NOTIFICATIONS), CAMERA_ONLY_REQUEST
+            )
+        }
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            toast("'Display over other apps' चालू करें, फिर यही बटन दोबारा दबाएँ")
+            return askOverlay()
+        }
+        // दोबारा दबाने पर अटका कैमरा भी ठीक हो जाए, इसलिए पहले बंद करें
+        stopCameraOnly()
+        ticker.postDelayed({ startForegroundService(Intent(this, CamOnlyService::class.java)) }, 400)
+    }
+
+    private fun stopCameraOnly() {
+        stopService(Intent(this, CamOnlyService::class.java))
+    }
+
     private fun start() {
         if (StreamService.running) return toast("लाइव पहले से चालू है")
+        stopCameraOnly() // कैमरा लाइव को दे दें
         val wanted = mutableListOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)
         if (prefs.camera) wanted += Manifest.permission.CAMERA
         val missing = wanted.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -195,6 +221,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) {
         super.onRequestPermissionsResult(code, permissions, results)
+        if (code == CAMERA_ONLY_REQUEST) return
         explain() // मना की गई चीज़ के बिना चलेगा
     }
 

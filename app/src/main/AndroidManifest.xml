@@ -33,5 +33,9 @@
             android:name=".StreamService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone|camera" />
+        <service
+            android:name=".CamOnlyService"
+            android:exported="false"
+            android:foregroundServiceType="camera" />
     </application>
 </manifest>
