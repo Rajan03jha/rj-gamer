@@ -49,5 +49,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-placed floating banner shown over other apps" />
         </service>
+        <activity
+            android:name=".ExtrasActivity"
+            android:exported="false" />
+        <service
+            android:name=".ExtrasService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-controlled subscriber counter and waiting screen overlay" />
+        </service>
     </application>
 </manifest>

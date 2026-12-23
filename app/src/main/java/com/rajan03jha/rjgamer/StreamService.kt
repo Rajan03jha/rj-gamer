@@ -48,6 +48,11 @@ class StreamService : Service() {
     private lateinit var handler: Handler
     private lateinit var prefs: Prefs
     private val mixer = AudioMixer()
+    private lateinit var extras: Extras
+    // काउंटर / वेटिंग बदले तो लाइव पर भी बदले
+    private val extrasListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        handler.post { apply() }
+    }
 
     private var egl: EglBase? = null
     private var adm: AudioDeviceModule? = null
@@ -85,6 +90,8 @@ class StreamService : Service() {
         prefs = Prefs(this)
         thread = HandlerThread("rj-rtc").apply { start() }
         handler = Handler(thread.looper)
+        extras = Extras(this)
+        extras.store.registerOnSharedPreferenceChangeListener(extrasListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -355,8 +362,10 @@ class StreamService : Service() {
     /** Privacy फ़ोन पर ही लागू होती है: छुपा हुआ वीडियो लैपटॉप तक जाता ही नहीं। */
     private fun apply() {
         if (!running) return
-        screenTrack?.setEnabled(!manualHidden)
-        cameraTrack?.setEnabled(!manualHidden)
+        val waiting = ExtrasService.running && extras.waiting
+        screenTrack?.setEnabled(!manualHidden && !waiting)
+        cameraTrack?.setEnabled(!manualHidden && !waiting)
+        audioTrack?.setEnabled(!(waiting && extras.muteOnWait))
         mixer.micMuted = micOff || inCall
         getSystemService(NotificationManager::class.java).notify(1, notification())
         sendState()
@@ -370,6 +379,8 @@ class StreamService : Service() {
             .put("layout", prefs.layout.toJson())
             .put("reason", reason)
             .put("camera", cameraTrack != null)
+        val screen = getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+        json.put("extras", extras.viewerState(ExtrasService.running, screen.width(), screen.height()))
         dc.send(DataChannel.Buffer(ByteBuffer.wrap(json.toString().toByteArray()), false))
     }
 
@@ -530,6 +541,7 @@ class StreamService : Service() {
 
     override fun onDestroy() {
         running = false
+        extras.store.unregisterOnSharedPreferenceChangeListener(extrasListener)
         server?.stop()
         modeListener?.let { getSystemService(AudioManager::class.java).removeOnModeChangedListener(it) }
         val oldBubble = bubble

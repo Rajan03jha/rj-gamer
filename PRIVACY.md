@@ -21,7 +21,11 @@ Developer: **RAJAN03JHA** · Effective: 22 December 2026
 
 **सीमाएँ:** प्राइवेसी तभी है जब आप "एक ऐप" चुनें, "पूरी स्क्रीन" नहीं। गेम के **अंदर** दिखने वाली चीज़ें (in-game chat, नाम) लाइव पर दिखेंगी। स्पीकर पर बजने वाली आवाज़ माइक पकड़ सकता है, इसलिए हेडफ़ोन लगाएँ।
 
+**Subscriber काउंटर (आप चालू करें तभी):** YouTube वाला तरीका हर 30 सेकंड में चैनल का नाम और आपकी API key Google (googleapis.com) को भेजता है। Browser source तरीका आपका दिया लिंक खोलता है, और उस वेबसाइट की policy लागू होती है। API key सिर्फ़ फ़ोन में रहती है।
+
 ## English
-**We collect no data.** No accounts, ads, analytics or developer servers. The selected app's screen, game/media audio, microphone and (optionally) front camera are sent only over your local network to your own computer. Nothing is recorded or stored; only settings and the link key are kept on the phone. Calls are detected from the phone's audio mode alone (no call logs, numbers, contacts or messages are read), and the mic is muted during a call. Media is encrypted (DTLS-SRTP); signalling is plain HTTP, so use only a trusted network. Choose "a single app", never "entire screen". Whatever you stream onward through OBS is covered by that platform's policy.
+**Subscriber counter (only if you turn it on):** the YouTube option sends the channel name and your API key to Google every 30 seconds; the browser source option loads the link you enter, under that site's policy.
+
+**We (the developer) collect no data.** No accounts, ads, analytics or developer servers. The selected app's screen, game/media audio, microphone and (optionally) front camera are sent only over your local network to your own computer. Nothing is recorded or stored; only settings and the link key are kept on the phone. Calls are detected from the phone's audio mode alone (no call logs, numbers, contacts or messages are read), and the mic is muted during a call. Media is encrypted (DTLS-SRTP); signalling is plain HTTP, so use only a trusted network. Choose "a single app", never "entire screen". Whatever you stream onward through OBS is covered by that platform's policy.
 
 Questions: open an issue on this GitHub repository.

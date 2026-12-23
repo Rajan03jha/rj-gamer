@@ -1,0 +1,360 @@
+package com.rajan03jha.rjgamer
+
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.WindowManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.Button
+import android.widget.FrameLayout
+import android.widget.TextView
+import kotlin.concurrent.thread
+import kotlin.math.abs
+
+/** तैरता subscriber counter, वेट बटन और वेटिंग स्क्रीन */
+class ExtrasService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var prefs: Extras
+    private lateinit var windows: WindowManager
+    private var counter: View? = null
+    private var counterSource = -1
+    private var loadedUrl = ""
+    private var button: TextView? = null
+    private var cover: View? = null
+    private var fetching = false
+
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "apiKey" || key == "channel") {
+            prefs.set("count", "")
+            main.removeCallbacks(poll)
+            main.postDelayed(poll, 1500) // लिखना पूरा होने दें
+        }
+        if (key == "source") {
+            main.removeCallbacks(poll)
+            main.post(poll)
+        }
+        if (key?.startsWith("counterX") != true && key?.startsWith("button") != true) refresh()
+    }
+
+    private val poll = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (!running) return
+            // हर 30 सेकंड; दिन का free quota इससे बहुत ज़्यादा है
+            main.postDelayed(this, 30_000)
+            if (!prefs.counterOn || prefs.source != SOURCE_YOUTUBE || fetching) return
+            val channel = prefs.str("channel")
+            val key = prefs.str("apiKey")
+            fetching = true
+            thread {
+                val result = YouTube.fetch(channel, key)
+                main.post {
+                    fetching = false
+                    if (!running || channel != prefs.str("channel") || key != prefs.str("apiKey")) return@post
+                    result.onSuccess {
+                        status = "✅ लाइव काउंट चल रहा है"
+                        prefs.set("count", it)
+                    }.onFailure { status = "⚠️ ${it.message}" }
+                }
+            }
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Extras(this)
+        windows = getSystemService(WindowManager::class.java)
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null || intent.action == STOP || !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        goForeground()
+        val first = !running
+        if (first) {
+            running = true
+            prefs.set("waiting", false)
+            prefs.store.registerOnSharedPreferenceChangeListener(listener)
+        }
+        if (intent.action == WAIT) prefs.set("waiting", !prefs.waiting)
+        refresh()
+        if (first) poll.run()
+        return START_NOT_STICKY
+    }
+
+    private fun goForeground() {
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("extras", "RJ Gamer Counter / Wait", NotificationManager.IMPORTANCE_LOW)
+        )
+        startForeground(4, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+    }
+
+    private fun action(label: String, name: String, code: Int): Notification.Action {
+        val intent = PendingIntent.getService(
+            this, code, Intent(this, ExtrasService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Action.Builder(null, label, intent).build()
+    }
+
+    private fun notification(): Notification {
+        val open = PendingIntent.getActivity(
+            this, 30, Intent(this, ExtrasActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Builder(this, "extras")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("RJ Gamer काउंटर / वेटिंग")
+            .setContentText(if (prefs.waiting) "⏸ दर्शकों को वेटिंग स्क्रीन दिख रही है" else "काउंटर चालू है")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(action(if (prefs.waiting) "▶ LIVE पर वापस" else "⏸ वेटिंग", WAIT, 31))
+            .addAction(action("✖ बंद करें", STOP, 32))
+            .build()
+    }
+
+    private fun screen() = windows.maximumWindowMetrics.bounds
+
+    private fun orientationKey() = if (screen().width() > screen().height()) "Land" else "Port"
+
+    private fun params(width: Int, height: Int) = WindowManager.LayoutParams(
+        width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, BASE_FLAGS, PixelFormat.TRANSLUCENT,
+    ).apply {
+        gravity = Gravity.TOP or Gravity.START
+        layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+    }
+
+    private fun refresh() {
+        if (!running) return
+        showCounter()
+        // OBS वाले लाइव में फ़ोन ढकना ज़रूरी नहीं: वेटिंग स्क्रीन OBS पर दिखती है और फ़ोन खाली रहता है
+        showCover(prefs.waiting && !StreamService.running)
+        showButton()
+        getSystemService(NotificationManager::class.java).notify(4, notification())
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun showCounter() {
+        val source = prefs.source
+        val url = prefs.str("url").trim()
+        val browser = source == SOURCE_BROWSER
+        if (!prefs.counterOn || (browser && !url.startsWith("https://"))) return removeCounter()
+        if (counter != null && (counterSource == SOURCE_BROWSER) != browser) removeCounter()
+        counterSource = source
+
+        var view = counter
+        if (view == null) {
+            view = if (browser) WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.mediaPlaybackRequiresUserGesture = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                webViewClient = WebViewClient()
+                setBackgroundColor(Color.TRANSPARENT)
+                loadedUrl = ""
+            } else CounterView(this)
+            val p = params(1, 1)
+            drag(view, p, "counter", 0.5f, 0.12f, null)
+            view.layoutParams = p
+            counter = view
+        }
+        val p = view.layoutParams as WindowManager.LayoutParams
+        val short = minOf(screen().width(), screen().height())
+        if (view is WebView) {
+            if (loadedUrl != url) {
+                loadedUrl = url
+                view.loadUrl(url)
+            }
+            p.width = short * prefs.int("webWidth", 60) / 100
+            p.height = short * prefs.int("webHeight", 30) / 100
+        } else if (view is CounterView) {
+            view.update()
+            view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+            p.width = view.measuredWidth
+            p.height = view.measuredHeight
+        }
+        val locked = prefs.bool("locked", false)
+        p.flags = if (locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
+        p.alpha = if (locked) 0.8f else 1f // Android 12+ में touch पार जाने की सीमा
+        place(p, "counter", 0.5f, 0.12f)
+        if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
+    }
+
+    private fun showButton() {
+        if (!prefs.bool("floatButton", true)) return removeButton()
+        var view = button
+        if (view == null) {
+            view = TextView(this).apply {
+                gravity = Gravity.CENTER
+                textSize = 20f
+                setTextColor(Color.WHITE)
+            }
+            val size = (52 * resources.displayMetrics.density).toInt()
+            val p = params(size, size)
+            view.layoutParams = p
+            drag(view, p, "button", 0.98f, 0.45f) { prefs.set("waiting", !prefs.waiting) }
+            button = view
+        }
+        // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
+        view.visibility = if (cover != null) View.GONE else View.VISIBLE
+        view.text = if (prefs.waiting) "▶" else "⏸"
+        view.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(if (prefs.waiting) 0xEE1F9D55.toInt() else 0xCCFF7A18.toInt())
+        }
+        val p = view.layoutParams as WindowManager.LayoutParams
+        place(p, "button", 0.98f, 0.45f)
+        if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
+    }
+
+    private fun showCover(show: Boolean) {
+        if (!show) {
+            cover?.let { runCatching { windows.removeViewImmediate(it) } }
+            cover = null
+            return
+        }
+        val view = cover ?: FrameLayout(this).apply {
+            addView(WaitView(context))
+            addView(
+                Button(context).apply {
+                    text = "▶ LIVE पर वापस"
+                    textSize = 20f
+                    isAllCaps = false
+                    setOnClickListener { prefs.set("waiting", false) }
+                },
+                FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                    bottomMargin = screen().height() / 10
+                },
+            )
+        }
+        val p = params(screen().width(), screen().height())
+        p.format = PixelFormat.OPAQUE
+        if (view.parent == null) {
+            windows.addView(view, p)
+            cover = view
+        } else {
+            windows.updateViewLayout(view, p)
+            (view as FrameLayout).getChildAt(0).invalidate()
+        }
+    }
+
+    /** जगह 0..1 में, सीधे और आड़े की अलग */
+    private fun place(p: WindowManager.LayoutParams, name: String, x: Float, y: Float) {
+        val key = orientationKey()
+        p.x = ((screen().width() - p.width).coerceAtLeast(0) * prefs.float("${name}X$key", x)).toInt()
+        p.y = ((screen().height() - p.height).coerceAtLeast(0) * prefs.float("${name}Y$key", y)).toInt()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun drag(
+        view: View, p: WindowManager.LayoutParams, name: String, x: Float, y: Float, click: (() -> Unit)?,
+    ) {
+        val slop = ViewConfiguration.get(this).scaledTouchSlop
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
+        var moved = false
+        view.setOnTouchListener { v, e ->
+            val maxX = (screen().width() - p.width).coerceAtLeast(0)
+            val maxY = (screen().height() - p.height).coerceAtLeast(0)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = p.x; startY = p.y; touchX = e.rawX; touchY = e.rawY; moved = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (abs(e.rawX - touchX) > slop || abs(e.rawY - touchY) > slop) moved = true
+                    if (moved && !prefs.bool("locked", false)) {
+                        p.x = (startX + (e.rawX - touchX).toInt()).coerceIn(0, maxX)
+                        p.y = (startY + (e.rawY - touchY).toInt()).coerceIn(0, maxY)
+                        windows.updateViewLayout(v, p)
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) click?.invoke()
+                    else if (!prefs.bool("locked", false)) {
+                        val key = orientationKey()
+                        prefs.set("${name}X$key", if (maxX == 0) x else p.x.toFloat() / maxX)
+                        prefs.set("${name}Y$key", if (maxY == 0) y else p.y.toFloat() / maxY)
+                        // OBS वाली स्क्रीन पर भी नई जगह जाए
+                        prefs.set("moved", prefs.int("moved", 0) + 1)
+                    }
+                }
+            }
+            true
+        }
+    }
+
+    private fun removeCounter() {
+        counter?.let {
+            runCatching { windows.removeViewImmediate(it) }
+            (it as? WebView)?.destroy()
+        }
+        counter = null
+    }
+
+    private fun removeButton() {
+        button?.let { runCatching { windows.removeViewImmediate(it) } }
+        button = null
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        main.post {
+            refresh()
+            if (running) prefs.set("moved", prefs.int("moved", 0) + 1)
+        }
+    }
+
+    override fun onDestroy() {
+        val was = running
+        running = false
+        status = ""
+        main.removeCallbacksAndMessages(null)
+        if (was) prefs.store.unregisterOnSharedPreferenceChangeListener(listener)
+        removeCounter()
+        removeButton()
+        showCover(false)
+        // StreamService इसे सुनकर लाइव को सामान्य कर देता है
+        prefs.set("waiting", false)
+        prefs.set("moved", prefs.int("moved", 0) + 1)
+        super.onDestroy()
+    }
+
+    companion object {
+        const val START = "start"
+        const val STOP = "stop"
+        const val WAIT = "wait"
+        private const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+
+        @Volatile var running = false
+            private set
+        @Volatile var status = ""
+            private set
+    }
+}

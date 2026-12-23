@@ -1,0 +1,266 @@
+package com.rajan03jha.rjgamer
+
+import android.Manifest
+import android.app.Activity
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import android.graphics.Color
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.text.Editable
+import android.text.InputType
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Spinner
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+
+/** काउंटर और वेटिंग स्क्रीन की सेटिंग */
+class ExtrasActivity : Activity() {
+    private lateinit var prefs: Extras
+    private lateinit var column: LinearLayout
+    private lateinit var preview: CounterView
+    private lateinit var status: TextView
+    private val ticker = Handler(Looper.getMainLooper())
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> preview.update() }
+    private val tick = object : Runnable {
+        override fun run() {
+            status.text = ExtrasService.status
+            ticker.postDelayed(this, 1000)
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = Extras(this)
+        column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = (16 * resources.displayMetrics.density).toInt()
+            setPadding(p, p, p, p)
+        }
+        setContentView(ScrollView(this).apply {
+            fitsSystemWindows = true
+            addView(column)
+        })
+
+        text("🔢 काउंटर और ⏸ वेटिंग", 24f)
+        button("▶ चालू करें") { launch(ExtrasService.START) }
+        button("✖ बंद करें") { stopService(Intent(this, ExtrasService::class.java)) }
+        button("⏸ / ▶ वेटिंग स्क्रीन अभी बदलें") { launch(ExtrasService.WAIT) }
+        toggle("तैरता ⏸ बटन दिखाएँ", "floatButton", true)
+        toggle("🔒 काउंटर और बटन की जगह लॉक करें", "locked", false)
+
+        text("🔢 Subscriber counter", 20f)
+        preview = add(CounterView(this), -2)
+        preview.update()
+        status = text("", 14f)
+        toggle("काउंटर दिखाएँ", "counterOn", true)
+
+        val youtube = box()
+        val browser = box()
+        val manual = box()
+        val styled = box()
+        fun showSource(s: Int) {
+            youtube.visibility = if (s == SOURCE_YOUTUBE) View.VISIBLE else View.GONE
+            browser.visibility = if (s == SOURCE_BROWSER) View.VISIBLE else View.GONE
+            manual.visibility = if (s == SOURCE_MANUAL) View.VISIBLE else View.GONE
+            styled.visibility = if (s == SOURCE_BROWSER) View.GONE else View.VISIBLE
+        }
+        text("नंबर कहाँ से आए", 14f)
+        spinner(COUNTER_SOURCES, prefs.source) {
+            prefs.set("source", it)
+            showSource(it)
+        }
+        for (b in listOf(youtube, browser, manual, styled)) add(b)
+        showSource(prefs.source)
+
+        into(youtube) {
+            input("चैनल का @handle या लिंक", "channel")
+            input("YouTube Data API key", "apiKey", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+            text("API key Google Cloud Console से free मिलती है: प्रोजेक्ट बनाएँ → YouTube Data API v3 Enable करें → Credentials → API key। यह सिर्फ़ आपके फ़ोन में रहती है; किसी को न दिखाएँ। 1000 से ऊपर YouTube गोल किया हुआ नंबर देता है (जैसे 12,345 की जगह 12,300)।", 13f)
+        }
+        into(browser) {
+            input("Browser source लिंक (https://…)", "url", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+            text("किसी भी subscriber widget का लिंक। उसका रंग और डिज़ाइन उसी वेबसाइट पर बदलें। OBS वाले लाइव में यह लिंक सीधे OBS में Browser source बनाकर जोड़ें।", 13f)
+            text("चौड़ाई", 14f)
+            seek(20, 100, "webWidth", 60)
+            text("ऊँचाई", 14f)
+            seek(10, 100, "webHeight", 30)
+        }
+        into(manual) {
+            input("Subscriber की संख्या", "manual", InputType.TYPE_CLASS_NUMBER)
+        }
+        into(styled) {
+            input("नंबर के नीचे क्या लिखें", "label", hintValue = "SUBSCRIBERS")
+            text("स्टाइल", 14f)
+            spinner(COUNTER_STYLES, prefs.style) { prefs.set("style", it) }
+            text("अक्षर (font)", 14f)
+            spinner(COUNTER_FONTS, prefs.font) { prefs.set("font", it) }
+            text("पीछे", 14f)
+            spinner(COUNTER_BACKGROUNDS, prefs.background) { prefs.set("background", it) }
+            text("नंबर का तरीका", 14f)
+            spinner(COUNTER_FORMATS, prefs.int("format", 0)) { prefs.set("format", it) }
+            text("साइज़", 14f)
+            seek(4, 22, "size", 9)
+            color("पहला रंग", "color1", prefs.color1)
+            color("दूसरा रंग (ग्रेडिएंट / आउटलाइन / 3D)", "color2", prefs.color2)
+        }
+
+        text("⏸ वेटिंग स्क्रीन", 20f)
+        toggle("वेटिंग के समय माइक और आवाज़ बंद (सिर्फ़ OBS लाइव)", "muteOnWait", true)
+        text("⚠️ फ़ोन से YouTube लाइव करते समय यह ऐप YouTube का माइक बंद नहीं कर सकता। कॉल से पहले YouTube में माइक खुद बंद करें।", 13f)
+        text("टेम्पलेट", 14f)
+        val editors = WAIT_TEMPLATES.indices.map { box() }
+        fun showTemplate(i: Int) = editors.forEachIndexed { n, b -> b.visibility = if (n == i) View.VISIBLE else View.GONE }
+        spinner(WAIT_TEMPLATES.map { it.name }, prefs.template) {
+            prefs.set("template", it)
+            showTemplate(it)
+        }
+        editors.forEachIndexed { i, b ->
+            add(b)
+            into(b) {
+                input("बड़ी लिखावट", "title$i", hintValue = WAIT_TEMPLATES[i].title)
+                input("छोटी लिखावट", "sub$i", hintValue = WAIT_TEMPLATES[i].subtitle)
+            }
+        }
+        showTemplate(prefs.template)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        prefs.store.registerOnSharedPreferenceChangeListener(listener)
+        preview.update()
+        ticker.post(tick)
+    }
+
+    override fun onPause() {
+        prefs.store.unregisterOnSharedPreferenceChangeListener(listener)
+        ticker.removeCallbacks(tick)
+        super.onPause()
+    }
+
+    private fun launch(action: String) {
+        if (!Settings.canDrawOverlays(this)) {
+            toast("'Display over other apps' चालू करें, फिर यही बटन दोबारा दबाएँ")
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        startForegroundService(Intent(this, ExtrasService::class.java).setAction(action))
+    }
+
+    private fun box() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun into(target: LinearLayout, build: () -> Unit) {
+        val outer = column
+        column = target
+        build()
+        column = outer
+    }
+
+    private fun <T : View> add(view: T, width: Int = -1): T {
+        column.addView(view, LinearLayout.LayoutParams(width, -2).apply {
+            topMargin = 12
+            if (width != -1) gravity = Gravity.CENTER_HORIZONTAL
+        })
+        return view
+    }
+
+    private fun text(value: String, size: Float) = add(TextView(this).apply { text = value; textSize = size })
+
+    private fun button(value: String, click: () -> Unit) =
+        add(Button(this).apply { text = value; isAllCaps = false; setOnClickListener { click() } })
+
+    private fun toggle(value: String, key: String, default: Boolean) = add(Switch(this).apply {
+        text = value
+        isChecked = prefs.bool(key, default)
+        setOnCheckedChangeListener { _, checked -> prefs.set(key, checked) }
+    })
+
+    private fun input(
+        title: String, key: String, type: Int = InputType.TYPE_CLASS_TEXT, hintValue: String = "",
+    ) {
+        text(title, 14f)
+        add(EditText(this).apply {
+            inputType = type
+            hint = hintValue.ifEmpty { title }
+            setText(prefs.str(key, hintValue))
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: Editable?) = prefs.set(key, s.toString())
+            })
+        })
+    }
+
+    private fun seek(low: Int, high: Int, key: String, default: Int) = add(SeekBar(this).apply {
+        min = low
+        max = high
+        progress = prefs.int(key, default)
+        setOnSeekBarChangeListener(onChange { prefs.set(key, it) })
+    })
+
+    private fun onChange(changed: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {
+        override fun onProgressChanged(bar: SeekBar, value: Int, fromUser: Boolean) {
+            if (fromUser) changed(value)
+        }
+        override fun onStartTrackingTouch(bar: SeekBar) {}
+        override fun onStopTrackingTouch(bar: SeekBar) {}
+    }
+
+    /** कोई भी रंग: लाल, हरा, नीला मिलाकर */
+    private fun color(title: String, key: String, start: Int) {
+        var value = start
+        val swatch = text("", 14f)
+        fun paint() {
+            swatch.text = "$title  ${String.format("#%06X", value and 0xFFFFFF)}"
+            swatch.setBackgroundColor(value)
+            swatch.setTextColor(if (Color.luminance(value) > 0.4f) Color.BLACK else Color.WHITE)
+            swatch.setPadding(16, 16, 16, 16)
+        }
+        paint()
+        listOf("लाल" to 16, "हरा" to 8, "नीला" to 0).forEach { (name, shift) ->
+            text(name, 12f)
+            add(SeekBar(this).apply {
+                max = 255
+                progress = value shr shift and 0xFF
+                setOnSeekBarChangeListener(onChange {
+                    value = value and (0xFF shl shift).inv() or (it shl shift)
+                    paint()
+                    prefs.set(key, value)
+                })
+            })
+        }
+    }
+
+    private fun spinner(items: List<String>, selected: Int, picked: (Int) -> Unit) = add(Spinner(this).apply {
+        adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, items)
+        setSelection(selected.coerceIn(0, items.lastIndex))
+        onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            private var current = selected
+            override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                if (position == current) return
+                current = position
+                picked(position)
+            }
+            override fun onNothingSelected(parent: AdapterView<*>?) {}
+        }
+    })
+
+    private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_SHORT).show()
+}

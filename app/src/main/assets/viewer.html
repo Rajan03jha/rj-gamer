@@ -19,6 +19,18 @@
   #by{font-size:3vh;color:#ff7a18;letter-spacing:.2em}
   #msg{font-size:4vh;margin-top:3vh}
   #sound{position:absolute;left:12px;top:12px;padding:10px 16px;font-size:16px;display:none}
+  #wait{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-weight:800}
+  #wEmoji{font-size:22vmin;animation:pulse 1.8s ease-in-out infinite}
+  #wTitle{font-size:11vmin;padding:0 4vw}
+  #wSub{font-size:4.5vmin;font-weight:600;opacity:.9;padding:0 4vw}
+  #dots{display:flex;gap:3vmin;margin-top:4vmin}
+  #dots i{width:3vmin;height:3vmin;border-radius:50%;background:#fff;animation:blink 1.05s infinite}
+  #dots i:nth-child(2){animation-delay:.35s}#dots i:nth-child(3){animation-delay:.7s}
+  @keyframes pulse{50%{transform:scale(1.1)}}
+  @keyframes blink{0%,33%{opacity:1}34%,100%{opacity:.3}}
+  #counter{position:absolute;text-align:center;white-space:nowrap;line-height:1.1;pointer-events:none;transition:transform .2s}
+  #num{display:block}
+  #lab{display:block;font:700 .3em system-ui,sans-serif;letter-spacing:.15em}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -27,6 +39,8 @@
   <video id="screen" autoplay muted playsinline></video>
   <div id="card"><img src="/logo.svg" alt="RJ Gamer"><div id="name">RJ GAMER</div><div id="by">RAJAN03JHA</div><div id="msg">जुड़ रहा है…</div></div>
   <div id="face" hidden><img id="back" alt=""><div id="clip"><video id="cam" autoplay muted playsinline></video></div><img id="front" alt=""></div>
+  <div id="wait" hidden><div id="wEmoji"></div><div id="wTitle"></div><div id="wSub"></div><div id="dots"><i></i><i></i><i></i></div></div>
+  <div id="counter" hidden><span id="num"></span><span id="lab"></span></div>
   <audio id="audio" autoplay></audio>
   <button id="sound">🔊 आवाज़ चालू करें</button>
 </div>
@@ -41,7 +55,43 @@ let pc, channel, timer, layout, state = {reason:'manual', camera:false};
 
 const texts = {manual:'जल्द शुरू होगा'};
 
+// subscriber counter और वेटिंग स्क्रीन (फ़ोन से आते हैं)
+const fonts = ['900 1em system-ui,sans-serif', '700 1em serif', '700 1em monospace', '700 1em "Roboto Condensed","Arial Narrow",sans-serif'];
+let lastCount = '';
+function renderExtras() {
+  const x = state.extras || {}, w = x.wait, c = x.counter;
+  $('wait').hidden = !w;
+  if (w) {
+    $('wait').style.background = `linear-gradient(135deg,${w.from},${w.to})`;
+    $('wEmoji').textContent = w.emoji; $('wTitle').textContent = w.title; $('wSub').textContent = w.sub;
+  }
+  const box = $('counter');
+  box.hidden = !c;
+  if (!c) return;
+  const size = c.size / 100 * Math.min(innerWidth, innerHeight), num = $('num'), lab = $('lab');
+  box.style.font = fonts[c.font] || fonts[0];
+  box.style.fontSize = size + 'px';
+  box.style.padding = '.12em .5em';
+  box.style.borderRadius = '.35em';
+  box.style.background = ['#0b0e1acc', '#ffffffee', 'transparent'][c.background];
+  num.textContent = c.text; lab.textContent = c.label;
+  lab.style.color = c.background === 1 ? '#000' : '#fff';
+  num.style.cssText = 'color:' + c.c1;
+  if (c.style === 1) num.style.textShadow = `0 0 .1em ${c.c1},0 0 .3em ${c.c1}`;
+  if (c.style === 2) num.style.cssText = `background:linear-gradient(100deg,${c.c1},${c.c2});-webkit-background-clip:text;background-clip:text;color:transparent`;
+  if (c.style === 3) num.style.cssText += `;-webkit-text-stroke:.14em ${c.c2};paint-order:stroke fill`;
+  if (c.style === 4) num.style.textShadow = [.02, .04, .06, .08].map(d => `${d}em ${d}em 0 ${c.c2}`).join(',');
+  box.style.left = c.x * Math.max(0, innerWidth - box.offsetWidth) + 'px';
+  box.style.top = c.y * Math.max(0, innerHeight - box.offsetHeight) + 'px';
+  if (lastCount && lastCount !== c.text) {
+    box.style.transform = 'scale(1.12)';
+    setTimeout(() => box.style.transform = '', 220);
+  }
+  lastCount = c.text;
+}
+
 function render() {
+  renderExtras();
   const reason = state.reason;
   card.hidden = !reason;
   if (reason) msg.textContent = texts[reason] || '';
@@ -58,7 +108,7 @@ function render() {
   for (const img of [back, front])
     if (img.getAttribute('src') !== src) src ? img.setAttribute('src', src) : img.removeAttribute('src');
   cam.style.transform = layout.mirror ? 'scaleX(-1)' : 'none';
-  face.hidden = !state.camera || !layout.visible || reason === 'manual';
+  face.hidden = !state.camera || !layout.visible || reason === 'manual' || !!(state.extras || {}).wait;
   if (!face.hidden && cam.paused) cam.play().catch(() => {});
 }
 
@@ -66,6 +116,7 @@ function retry(text) {
   clearTimeout(timer);
   if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
   card.hidden = false; face.hidden = true; msg.textContent = text;
+  $('wait').hidden = true; $('counter').hidden = true;
   timer = setTimeout(connect, 2500);
 }
 
