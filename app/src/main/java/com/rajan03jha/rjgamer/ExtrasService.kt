@@ -43,6 +43,7 @@ class ExtrasService : Service() {
     private var loadedReload = 0
     private var button: TextView? = null
     private var cover: View? = null
+    private lateinit var menu: FloatMenu
     private var fetching = false
     private var chat: ScrollView? = null
     private val chatLines = ArrayDeque<ChatLine>()
@@ -226,6 +227,7 @@ class ExtrasService : Service() {
         super.onCreate()
         prefs = Extras(this)
         windows = getSystemService(WindowManager::class.java)
+        menu = FloatMenu(this, prefs)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -350,7 +352,10 @@ class ExtrasService : Service() {
     }
 
     private fun showButton() {
-        if (!prefs.bool("floatButton", true)) return removeButton()
+        if (!prefs.bool("floatButton", true)) {
+            menu.close()
+            return removeButton()
+        }
         var view = button
         if (view == null) {
             view = TextView(this).apply {
@@ -361,12 +366,12 @@ class ExtrasService : Service() {
             val size = (52 * resources.displayMetrics.density).toInt()
             val p = params(size, size)
             view.layoutParams = p
-            drag(view, p, "button", 0.98f, 0.45f, { prefs.set("waiting", !prefs.waiting) })
+            drag(view, p, "button", 0.98f, 0.45f, { menu.toggle() })
             button = view
         }
         // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
         view.visibility = if (cover != null) View.GONE else View.VISIBLE
-        view.text = if (prefs.waiting) "▶" else "⏸"
+        view.text = if (prefs.waiting) "▶" else "☰"
         view.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (prefs.waiting) 0xEE1F9D55.toInt() else 0xCCFF7A18.toInt())
@@ -470,6 +475,7 @@ class ExtrasService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        menu.close()
         main.post {
             refresh()
             if (running) prefs.set("moved", prefs.int("moved", 0) + 1)
@@ -484,6 +490,7 @@ class ExtrasService : Service() {
         if (was) prefs.store.unregisterOnSharedPreferenceChangeListener(listener)
         removeCounter()
         removeButton()
+        menu.close()
         showChat()
         showCover(false)
         // StreamService इसे सुनकर लाइव को सामान्य कर देता है

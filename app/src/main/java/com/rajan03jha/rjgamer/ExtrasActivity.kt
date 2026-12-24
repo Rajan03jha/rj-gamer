@@ -64,8 +64,8 @@ class ExtrasActivity : Activity() {
         button("▶ चालू करें") { launch(ExtrasService.START) }
         button("✖ बंद करें") { stopService(Intent(this, ExtrasService::class.java)) }
         button("⏸ / ▶ वेटिंग स्क्रीन अभी बदलें") { launch(ExtrasService.WAIT) }
-        toggle("तैरता ⏸ बटन दिखाएँ", "floatButton", true)
-        toggle("🔒 काउंटर और ⏸ बटन की जगह लॉक करें", "locked", false)
+        toggle("तैरता ☰ menu बटन दिखाएँ", "floatButton", true)
+        toggle("🔒 काउंटर और ☰ बटन की जगह लॉक करें", "locked", false)
 
         text("🔢 Subscriber counter", 20f)
         preview = add(CounterView(this), -2)
