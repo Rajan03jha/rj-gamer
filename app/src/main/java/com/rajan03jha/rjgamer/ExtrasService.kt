@@ -13,6 +13,10 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.widget.ScrollView
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -41,6 +45,131 @@ class ExtrasService : Service() {
     private var button: TextView? = null
     private var cover: View? = null
     private var fetching = false
+    private var chat: ScrollView? = null
+    private val chatLines = ArrayDeque<ChatLine>()
+    private var chatId = ""
+    private var chatPage = ""
+    private var chatNote = ""
+    /** लिंक या key बदलने पर पुराने जवाब फेंकने के लिए */
+    private var chatRound = 0
+
+    private val pollChat = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (!running || !prefs.bool("chatOn", false)) return
+            val round = chatRound
+            val key = prefs.str("apiKey")
+            val video = LiveChat.videoId(prefs.str("video"))
+            if (video == null || key.isBlank()) {
+                note("💬 लाइव का लिंक और API key भरें")
+                return
+            }
+            val id = chatId
+            val page = chatPage
+            thread {
+                if (id.isEmpty()) {
+                    val found = LiveChat.chatId(video, key)
+                    main.post {
+                        if (!running || round != chatRound) return@post
+                        found.onSuccess {
+                            chatId = it
+                            note("💬 comments का इंतज़ार…")
+                            main.post(this)
+                        }.onFailure {
+                            note("⚠️ ${it.message}")
+                            main.postDelayed(this, 60_000)
+                        }
+                    }
+                    return@thread
+                }
+                val result = LiveChat.messages(id, page, key)
+                main.post {
+                    if (!running || round != chatRound) return@post
+                    result.onSuccess {
+                        chatPage = it.next
+                        chatLines.addAll(it.lines)
+                        while (chatLines.size > 30) chatLines.removeFirst()
+                        chatNote = if (it.ended) "लाइव खत्म हो गया" else ""
+                        showChat()
+                        if (!it.ended) {
+                            main.postDelayed(this, maxOf(it.waitMillis, prefs.int("chatEvery", 10) * 1000L))
+                        }
+                    }.onFailure {
+                        note("⚠️ ${it.message}")
+                        main.postDelayed(this, 60_000)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun note(value: String) {
+        chatNote = value
+        showChat()
+    }
+
+    /** लिंक, key या switch बदलने पर शुरू से */
+    private fun restartChat(delay: Long) {
+        chatRound++
+        chatId = ""
+        chatPage = ""
+        chatNote = ""
+        chatLines.clear()
+        main.removeCallbacks(pollChat)
+        main.postDelayed(pollChat, delay)
+    }
+
+    /** comments सिर्फ़ इस फ़ोन पर; OBS वाली स्क्रीन पर नहीं भेजे जाते */
+    private fun showChat() {
+        if (!running || !prefs.bool("chatOn", false)) {
+            chat?.let { runCatching { windows.removeViewImmediate(it) } }
+            chat = null
+            return
+        }
+        var view = chat
+        if (view == null) {
+            val pad = (8 * resources.displayMetrics.density).toInt()
+            view = ScrollView(this).apply {
+                setPadding(pad, pad, pad, pad)
+                isVerticalScrollBarEnabled = false
+                addView(TextView(context).apply { setTextColor(Color.WHITE) })
+            }
+            val p = params(1, 1)
+            view.layoutParams = p
+            drag(view, p, "chat", 0.02f, 0.6f, null)
+            chat = view
+        }
+        view.background = GradientDrawable().apply {
+            cornerRadius = 24f
+            setColor(Color.argb(prefs.int("chatDark", 60) * 255 / 100, 0, 0, 0))
+        }
+        val text = SpannableStringBuilder()
+        for (line in chatLines) {
+            if (text.isNotEmpty()) text.append('\n')
+            val from = text.length
+            text.append(line.name)
+            text.setSpan(ForegroundColorSpan(0xFFFFC14D.toInt()), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            text.append("  ").append(line.text)
+        }
+        if (chatNote.isNotEmpty()) {
+            if (text.isNotEmpty()) text.append('\n')
+            text.append(chatNote)
+        }
+        val label = view.getChildAt(0) as TextView
+        label.textSize = prefs.int("chatSize", 14).toFloat()
+        label.text = text.ifEmpty { "💬 comments यहाँ दिखेंगे" }
+        val p = view.layoutParams as WindowManager.LayoutParams
+        val short = minOf(screen().width(), screen().height())
+        p.width = short * prefs.int("chatWidth", 65) / 100
+        p.height = short * prefs.int("chatHeight", 40) / 100
+        val locked = prefs.bool("locked", false)
+        p.flags = if (locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
+        p.alpha = if (locked) 0.8f else 1f
+        place(p, "chat", 0.02f, 0.6f)
+        if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
+        val shown = view
+        shown.post { shown.scrollTo(0, label.height) } // सबसे नया comment नीचे दिखे
+    }
 
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == "apiKey" || key == "channel") {
@@ -52,7 +181,10 @@ class ExtrasService : Service() {
             main.removeCallbacks(poll)
             main.post(poll)
         }
-        if (key?.startsWith("counterX") != true && key?.startsWith("button") != true) refresh()
+        if (key == "video" || key == "apiKey" || key == "chatOn") restartChat(1500)
+        val moving = key?.startsWith("counterX") == true || key?.startsWith("button") == true ||
+            key?.startsWith("chatX") == true || key?.startsWith("chatY") == true
+        if (!moving) refresh()
     }
 
     private val poll = object : Runnable {
@@ -101,7 +233,10 @@ class ExtrasService : Service() {
         }
         if (intent.action == WAIT) prefs.set("waiting", !prefs.waiting)
         refresh()
-        if (first) poll.run()
+        if (first) {
+            poll.run()
+            restartChat(0)
+        }
         return START_NOT_STICKY
     }
 
@@ -149,6 +284,7 @@ class ExtrasService : Service() {
     private fun refresh() {
         if (!running) return
         showCounter()
+        showChat()
         // OBS वाले लाइव में फ़ोन ढकना ज़रूरी नहीं: वेटिंग स्क्रीन OBS पर दिखती है और फ़ोन खाली रहता है
         showCover(prefs.waiting && !StreamService.running)
         showButton()
@@ -337,6 +473,7 @@ class ExtrasService : Service() {
         if (was) prefs.store.unregisterOnSharedPreferenceChangeListener(listener)
         removeCounter()
         removeButton()
+        showChat()
         showCover(false)
         // StreamService इसे सुनकर लाइव को सामान्य कर देता है
         prefs.set("waiting", false)

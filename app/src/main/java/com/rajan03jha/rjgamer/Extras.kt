@@ -139,3 +139,55 @@ object YouTube {
         }
     }
 }
+
+class ChatLine(val name: String, val text: String)
+class ChatPage(val lines: List<ChatLine>, val next: String, val waitMillis: Long, val ended: Boolean)
+
+/** लाइव के comments, सिर्फ़ पढ़ने के लिए। public लाइव के लिए API key काफ़ी है। */
+object LiveChat {
+    fun videoId(link: String): String? {
+        val value = link.trim()
+        if (value.matches(Regex("[A-Za-z0-9_-]{11}"))) return value
+        return Regex("(?:[?&]v=|youtu\\.be/|/live/|/video/|/shorts/)([A-Za-z0-9_-]{11})").find(value)?.groupValues?.get(1)
+    }
+
+    private fun get(path: String, key: String): JSONObject {
+        val c = URL("https://www.googleapis.com/youtube/v3/$path").openConnection() as HttpURLConnection
+        try {
+            c.connectTimeout = 10_000
+            c.readTimeout = 10_000
+            c.setRequestProperty("X-goog-api-key", key.trim())
+            if (c.responseCode != 200) {
+                val body = c.errorStream?.bufferedReader()?.readText().orEmpty()
+                error(runCatching { JSONObject(body).getJSONObject("error").getString("message") }
+                    .getOrDefault("HTTP ${c.responseCode}"))
+            }
+            return JSONObject(c.inputStream.bufferedReader().readText())
+        } finally {
+            c.disconnect()
+        }
+    }
+
+    fun chatId(video: String, key: String): Result<String> = runCatching {
+        val items = get("videos?part=liveStreamingDetails&id=$video", key).optJSONArray("items")
+        require(items != null && items.length() > 0) { "वीडियो नहीं मिला" }
+        val id = items.getJSONObject(0).optJSONObject("liveStreamingDetails")?.optString("activeLiveChatId").orEmpty()
+        require(id.isNotEmpty()) { "यह लाइव अभी चालू नहीं है, या chat बंद है" }
+        id
+    }
+
+    fun messages(chat: String, page: String, key: String): Result<ChatPage> = runCatching {
+        var path = "liveChat/messages?part=snippet,authorDetails&maxResults=200&liveChatId=" +
+            URLEncoder.encode(chat, "UTF-8")
+        if (page.isNotEmpty()) path += "&pageToken=" + URLEncoder.encode(page, "UTF-8")
+        val json = get(path, key)
+        val items = json.optJSONArray("items")
+        val lines = (0 until (items?.length() ?: 0)).mapNotNull { i ->
+            val item = items!!.getJSONObject(i)
+            val text = item.optJSONObject("snippet")?.optString("displayMessage").orEmpty()
+            val name = item.optJSONObject("authorDetails")?.optString("displayName").orEmpty()
+            if (text.isEmpty()) null else ChatLine(name, text)
+        }
+        ChatPage(lines, json.optString("nextPageToken"), json.optLong("pollingIntervalMillis"), json.has("offlineAt"))
+    }
+}

@@ -56,7 +56,7 @@ class ExtrasActivity : Activity() {
             addView(column)
         })
 
-        text("🔢 काउंटर और ⏸ वेटिंग", 24f)
+        text("🔢 काउंटर, 💬 comments, ⏸ वेटिंग", 22f)
         button("▶ चालू करें") { launch(ExtrasService.START) }
         button("✖ बंद करें") { stopService(Intent(this, ExtrasService::class.java)) }
         button("⏸ / ▶ वेटिंग स्क्रीन अभी बदलें") { launch(ExtrasService.WAIT) }
@@ -118,6 +118,22 @@ class ExtrasActivity : Activity() {
             color("पहला रंग", "color1", prefs.color1)
             color("दूसरा रंग (ग्रेडिएंट / आउटलाइन / 3D)", "color2", prefs.color2)
         }
+
+        text("💬 Live comments", 20f)
+        toggle("comments फ़ोन की स्क्रीन पर दिखाएँ", "chatOn", false)
+        input("आपके लाइव का लिंक", "video", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        input("YouTube Data API key (काउंटर वाली ही)", "apiKey", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        text("हर नए लाइव का लिंक यहाँ डालें, फिर ऊपर '▶ चालू करें' दबाएँ। public या unlisted लाइव चाहिए। OBS के 'एक ऐप' तरीक़े में ये सिर्फ़ आपको दिखेंगे; 'पूरी स्क्रीन' शेयर करने पर दर्शकों को भी दिखेंगे।", 13f)
+        text("कितने सेकंड में नए comments (कम = ज़्यादा quota; 10 सेकंड पर लगभग 5 घंटे रोज़)", 13f)
+        seek(5, 30, "chatEvery", 10)
+        text("अक्षर का साइज़", 14f)
+        seek(10, 24, "chatSize", 14)
+        text("डिब्बे की चौड़ाई", 14f)
+        seek(30, 100, "chatWidth", 65)
+        text("डिब्बे की ऊँचाई", 14f)
+        seek(15, 90, "chatHeight", 40)
+        text("पीछे का गहरापन", 14f)
+        seek(0, 90, "chatDark", 60)
 
         text("⏸ वेटिंग स्क्रीन", 20f)
         toggle("वेटिंग के समय माइक और आवाज़ बंद (सिर्फ़ OBS लाइव)", "muteOnWait", true)
