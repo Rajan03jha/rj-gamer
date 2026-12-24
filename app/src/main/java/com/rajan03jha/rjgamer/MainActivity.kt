@@ -86,6 +86,7 @@ class MainActivity : Activity() {
         button("🏷️ बैनर (ऊपर / नीचे, लॉक के साथ)") { startActivity(Intent(this, BannerActivity::class.java)) }
         camLock = toggle("🔒 कैमरा लॉक (उँगली लगने पर न हिले)", prefs.cameraLocked) { prefs.cameraLocked = it }
         button("🔢 काउंटर, 💬 comments और ⏸ वेटिंग") { startActivity(Intent(this, ExtrasActivity::class.java)) }
+        button("🔳 QR / पेमेंट बॉक्स") { startActivity(Intent(this, BoxActivity::class.java)) }
         camInfo = text("", 16f)
         button("📷 गेम के ऊपर कैमरा दिखाने की अनुमति दें") { askOverlay() }
         button("🔄 कैमरा दोबारा चालू करें") {

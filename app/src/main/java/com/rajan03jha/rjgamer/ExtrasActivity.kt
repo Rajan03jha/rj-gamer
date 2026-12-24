@@ -35,7 +35,11 @@ class ExtrasActivity : Activity() {
     private lateinit var preview: CounterView
     private lateinit var status: TextView
     private val ticker = Handler(Looper.getMainLooper())
-    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> preview.update() }
+    private var chatLock: Switch? = null
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        preview.update()
+        if (key == "chatLocked") chatLock?.isChecked = prefs.bool("chatLocked", false)
+    }
     private val tick = object : Runnable {
         override fun run() {
             status.text = ExtrasService.status
@@ -61,7 +65,7 @@ class ExtrasActivity : Activity() {
         button("✖ बंद करें") { stopService(Intent(this, ExtrasService::class.java)) }
         button("⏸ / ▶ वेटिंग स्क्रीन अभी बदलें") { launch(ExtrasService.WAIT) }
         toggle("तैरता ⏸ बटन दिखाएँ", "floatButton", true)
-        toggle("🔒 काउंटर और बटन की जगह लॉक करें", "locked", false)
+        toggle("🔒 काउंटर और ⏸ बटन की जगह लॉक करें", "locked", false)
 
         text("🔢 Subscriber counter", 20f)
         preview = add(CounterView(this), -2)
@@ -132,7 +136,12 @@ class ExtrasActivity : Activity() {
         seek(30, 100, "chatWidth", 65)
         text("डिब्बे की ऊँचाई", 14f)
         seek(15, 90, "chatHeight", 40)
-        text("पीछे का गहरापन", 14f)
+        chatLock = toggle("🔒 comments लॉक (न हिलें, touch गेम को जाए)", "chatLocked", false)
+        text("comments के पीछे", 14f)
+        spinner(listOf("कुछ नहीं (सिर्फ़ comments)", "काला डिब्बा", "हरा (green screen)"), prefs.int("chatMode", 0)) {
+            prefs.set("chatMode", it)
+        }
+        text("काले डिब्बे का गहरापन", 14f)
         seek(0, 90, "chatDark", 60)
 
         text("⏸ वेटिंग स्क्रीन", 20f)
@@ -157,6 +166,7 @@ class ExtrasActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        chatLock?.isChecked = prefs.bool("chatLocked", false)
         prefs.store.registerOnSharedPreferenceChangeListener(listener)
         preview.update()
         ticker.post(tick)

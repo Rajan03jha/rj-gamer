@@ -136,12 +136,20 @@ class ExtrasService : Service() {
             }
             val p = params(1, 1)
             view.layoutParams = p
-            drag(view, p, "chat", 0.02f, 0.6f, null)
+            drag(view, p, "chat", 0.02f, 0.6f, null, "chatLocked")
             chat = view
         }
+        val mode = prefs.int("chatMode", 0) // 0 सिर्फ़ comments, 1 काला डिब्बा, 2 हरा (green screen)
+        val locked = prefs.bool("chatLocked", false)
         view.background = GradientDrawable().apply {
             cornerRadius = 24f
-            setColor(Color.argb(prefs.int("chatDark", 60) * 255 / 100, 0, 0, 0))
+            setColor(
+                when (mode) {
+                    1 -> Color.argb(prefs.int("chatDark", 60) * 255 / 100, 0, 0, 0)
+                    2 -> Color.GREEN
+                    else -> Color.TRANSPARENT
+                }
+            )
         }
         val text = SpannableStringBuilder()
         for (line in chatLines) {
@@ -157,12 +165,14 @@ class ExtrasService : Service() {
         }
         val label = view.getChildAt(0) as TextView
         label.textSize = prefs.int("chatSize", 14).toFloat()
-        label.text = text.ifEmpty { "💬 comments यहाँ दिखेंगे" }
+        // बिना डिब्बे के भी पढ़ा जा सके
+        label.setShadowLayer(if (mode == 1) 0f else 6f, 2f, 2f, Color.BLACK)
+        // जगह तय करते समय ही मदद वाली लाइन; लॉक के बाद खाली
+        label.text = text.ifEmpty { if (locked) "" else "💬 comments यहाँ दिखेंगे" }
         val p = view.layoutParams as WindowManager.LayoutParams
         val short = minOf(screen().width(), screen().height())
         p.width = short * prefs.int("chatWidth", 65) / 100
         p.height = short * prefs.int("chatHeight", 40) / 100
-        val locked = prefs.bool("locked", false)
         p.flags = if (locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
         p.alpha = if (locked) 0.8f else 1f
         place(p, "chat", 0.02f, 0.6f)
@@ -232,6 +242,7 @@ class ExtrasService : Service() {
             prefs.store.registerOnSharedPreferenceChangeListener(listener)
         }
         if (intent.action == WAIT) prefs.set("waiting", !prefs.waiting)
+        if (intent.action == CHAT_LOCK) prefs.set("chatLocked", !prefs.bool("chatLocked", false))
         refresh()
         if (first) {
             poll.run()
@@ -266,6 +277,12 @@ class ExtrasService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .addAction(action(if (prefs.waiting) "▶ LIVE पर वापस" else "⏸ वेटिंग", WAIT, 31))
+            .apply {
+                if (prefs.bool("chatOn", false)) {
+                    val label = if (prefs.bool("chatLocked", false)) "🔓 comments" else "🔒 comments"
+                    addAction(action(label, CHAT_LOCK, 33))
+                }
+            }
             .addAction(action("✖ बंद करें", STOP, 32))
             .build()
     }
@@ -407,6 +424,7 @@ class ExtrasService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     private fun drag(
         view: View, p: WindowManager.LayoutParams, name: String, x: Float, y: Float, click: (() -> Unit)?,
+        lockKey: String = "locked",
     ) {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var startX = 0
@@ -423,7 +441,7 @@ class ExtrasService : Service() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (abs(e.rawX - touchX) > slop || abs(e.rawY - touchY) > slop) moved = true
-                    if (moved && !prefs.bool("locked", false)) {
+                    if (moved && !prefs.bool(lockKey, false)) {
                         p.x = (startX + (e.rawX - touchX).toInt()).coerceIn(0, maxX)
                         p.y = (startY + (e.rawY - touchY).toInt()).coerceIn(0, maxY)
                         windows.updateViewLayout(v, p)
@@ -431,7 +449,7 @@ class ExtrasService : Service() {
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) click?.invoke()
-                    else if (!prefs.bool("locked", false)) {
+                    else if (!prefs.bool(lockKey, false)) {
                         val key = orientationKey()
                         prefs.set("${name}X$key", if (maxX == 0) x else p.x.toFloat() / maxX)
                         prefs.set("${name}Y$key", if (maxY == 0) y else p.y.toFloat() / maxY)
@@ -485,6 +503,7 @@ class ExtrasService : Service() {
         const val START = "start"
         const val STOP = "stop"
         const val WAIT = "wait"
+        const val CHAT_LOCK = "chatlock"
         private const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS

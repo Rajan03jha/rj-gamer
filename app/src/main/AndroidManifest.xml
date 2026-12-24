@@ -60,5 +60,16 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-controlled subscriber counter and waiting screen overlay" />
         </service>
+        <activity
+            android:name=".BoxActivity"
+            android:exported="false" />
+        <service
+            android:name=".BoxService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-placed floating picture box shown over other apps" />
+        </service>
     </application>
 </manifest>
