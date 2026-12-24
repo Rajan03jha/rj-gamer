@@ -50,6 +50,11 @@
                 android:value="User-placed floating banner shown over other apps" />
         </service>
         <activity
+            android:name=".BrowserActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
             android:name=".ExtrasActivity"
             android:exported="false" />
         <service

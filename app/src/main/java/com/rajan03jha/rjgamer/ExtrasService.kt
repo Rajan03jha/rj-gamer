@@ -26,8 +26,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -42,6 +40,7 @@ class ExtrasService : Service() {
     private var counter: View? = null
     private var counterSource = -1
     private var loadedUrl = ""
+    private var loadedReload = 0
     private var button: TextView? = null
     private var cover: View? = null
     private var fetching = false
@@ -319,16 +318,7 @@ class ExtrasService : Service() {
 
         var view = counter
         if (view == null) {
-            view = if (browser) WebView(this).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                webViewClient = WebViewClient()
-                setBackgroundColor(Color.TRANSPARENT)
-                loadedUrl = ""
-            } else CounterView(this)
+            view = if (browser) CroppedSource(this, prefs).also { loadedUrl = "" } else CounterView(this)
             val p = params(1, 1)
             drag(view, p, "counter", 0.5f, 0.12f, null)
             view.layoutParams = p
@@ -336,13 +326,16 @@ class ExtrasService : Service() {
         }
         val p = view.layoutParams as WindowManager.LayoutParams
         val short = minOf(screen().width(), screen().height())
-        if (view is WebView) {
-            if (loadedUrl != url) {
+        if (view is CroppedSource) {
+            val reload = prefs.int("webReload", 0)
+            if (loadedUrl != url || loadedReload != reload) {
                 loadedUrl = url
-                view.loadUrl(url)
+                loadedReload = reload
+                view.web.loadUrl(url)
             }
-            p.width = short * prefs.int("webWidth", 60) / 100
-            p.height = short * prefs.int("webHeight", 30) / 100
+            val (width, height) = view.update()
+            p.width = width
+            p.height = height
         } else if (view is CounterView) {
             view.update()
             view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -465,7 +458,7 @@ class ExtrasService : Service() {
     private fun removeCounter() {
         counter?.let {
             runCatching { windows.removeViewImmediate(it) }
-            (it as? WebView)?.destroy()
+            (it as? CroppedSource)?.web?.destroy()
         }
         counter = null
     }
