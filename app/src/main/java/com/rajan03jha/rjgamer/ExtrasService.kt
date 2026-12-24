@@ -30,6 +30,7 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -43,6 +44,8 @@ class ExtrasService : Service() {
     private var counterSource = -1
     private var loadedUrl = ""
     private var button: TextView? = null
+    private var timer: TimerView? = null
+    private var menu: View? = null
     private var cover: View? = null
     private var fetching = false
     private var chat: ScrollView? = null
@@ -193,6 +196,7 @@ class ExtrasService : Service() {
         }
         if (key == "video" || key == "apiKey" || key == "chatOn") restartChat(1500)
         val moving = key?.startsWith("counterX") == true || key?.startsWith("button") == true ||
+            key?.startsWith("timerX") == true || key?.startsWith("timerY") == true ||
             key?.startsWith("chatX") == true || key?.startsWith("chatY") == true
         if (!moving) refresh()
     }
@@ -305,6 +309,7 @@ class ExtrasService : Service() {
         // OBS वाले लाइव में फ़ोन ढकना ज़रूरी नहीं: वेटिंग स्क्रीन OBS पर दिखती है और फ़ोन खाली रहता है
         showCover(prefs.waiting && !StreamService.running)
         showButton()
+        showTimer()
         getSystemService(NotificationManager::class.java).notify(4, notification())
     }
 
@@ -368,12 +373,12 @@ class ExtrasService : Service() {
             val size = (52 * resources.displayMetrics.density).toInt()
             val p = params(size, size)
             view.layoutParams = p
-            drag(view, p, "button", 0.98f, 0.45f, { prefs.set("waiting", !prefs.waiting) })
+            drag(view, p, "button", 0.98f, 0.45f, { if (menu == null) showMenu() else removeMenu() })
             button = view
         }
         // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
         view.visibility = if (cover != null) View.GONE else View.VISIBLE
-        view.text = if (prefs.waiting) "▶" else "⏸"
+        view.text = if (prefs.waiting) "▶" else "☰"
         view.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (prefs.waiting) 0xEE1F9D55.toInt() else 0xCCFF7A18.toInt())
@@ -381,6 +386,97 @@ class ExtrasService : Service() {
         val p = view.layoutParams as WindowManager.LayoutParams
         place(p, "button", 0.98f, 0.45f)
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
+    }
+
+    /** गोल बटन दबाने पर शॉर्टकट मेन्यू; बाहर छूने पर बंद */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun showMenu() {
+        val pad = (10 * resources.displayMetrics.density).toInt()
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad, pad, pad)
+            background = GradientDrawable().apply {
+                cornerRadius = 32f
+                setColor(0xF20B0E1A.toInt())
+            }
+        }
+        fun item(label: String, click: () -> Unit) = list.addView(
+            Button(this).apply {
+                text = label
+                isAllCaps = false
+                setOnClickListener {
+                    removeMenu()
+                    click()
+                }
+            },
+            LinearLayout.LayoutParams(-1, -2),
+        )
+        fun switch(name: String, key: String, on: Boolean) =
+            item("$name ${if (on) "बंद करें" else "चालू करें"}") { prefs.set(key, !on) }
+
+        item(if (prefs.waiting) "▶ LIVE पर वापस" else "⏸ वेटिंग स्क्रीन") { prefs.set("waiting", !prefs.waiting) }
+        // समय निकल चुका हो तो नया समय चुनना होगा
+        if (prefs.timerOn || prefs.timerLeft() > 0) switch("⏲ टाइमर", "timerOn", prefs.timerOn)
+        item("🕘 टाइमर का समय सेट करें") { openSettings() }
+        if (prefs.timerOn) item("🔤 लिखावट बदलें") {
+            // खाली "अपनी लिखावट" को छोड़ देते हैं
+            val count = if (prefs.str("timerCustom").isBlank()) TIMER_HEADINGS.size else TIMER_STYLES.size
+            prefs.set("timerStyle", (prefs.timerStyle + 1) % count)
+        }
+        switch("🔢 काउंटर", "counterOn", prefs.counterOn)
+        switch("💬 comments", "chatOn", prefs.bool("chatOn", false))
+        item("✖ मेन्यू बंद करें") {}
+
+        val scroll = ScrollView(this).apply {
+            addView(list)
+            setOnTouchListener { _, e ->
+                if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) removeMenu()
+                false
+            }
+        }
+        val p = params((240 * resources.displayMetrics.density).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
+        p.gravity = Gravity.CENTER
+        p.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        windows.addView(scroll, p)
+        menu = scroll
+    }
+
+    private fun removeMenu() {
+        menu?.let { runCatching { windows.removeViewImmediate(it) } }
+        menu = null
+    }
+
+    private fun openSettings() = startActivity(
+        Intent(this, ExtrasActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    )
+
+    private fun showTimer() {
+        if (!prefs.timerOn) return removeTimer()
+        val view = timer ?: TimerView(this).also {
+            val p = params(1, 1)
+            it.layoutParams = p
+            drag(it, p, "timer", 0.5f, 0.3f, null)
+            timer = it
+        }
+        // वेटिंग स्क्रीन पर टाइम पहले से बना है
+        view.visibility = if (cover != null) View.GONE else View.VISIBLE
+        view.requestLayout()
+        view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val p = view.layoutParams as WindowManager.LayoutParams
+        p.width = view.measuredWidth
+        p.height = view.measuredHeight
+        val locked = prefs.bool("locked", false)
+        p.flags = if (locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
+        p.alpha = if (locked) 0.8f else 1f
+        place(p, "timer", 0.5f, 0.3f)
+        if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
+        view.invalidate()
+    }
+
+    private fun removeTimer() {
+        timer?.let { runCatching { windows.removeViewImmediate(it) } }
+        timer = null
     }
 
     private fun showCover(show: Boolean) {
@@ -477,6 +573,7 @@ class ExtrasService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        removeMenu()
         main.post {
             refresh()
             if (running) prefs.set("moved", prefs.int("moved", 0) + 1)
@@ -491,6 +588,8 @@ class ExtrasService : Service() {
         if (was) prefs.store.unregisterOnSharedPreferenceChangeListener(listener)
         removeCounter()
         removeButton()
+        removeTimer()
+        removeMenu()
         showChat()
         showCover(false)
         // StreamService इसे सुनकर लाइव को सामान्य कर देता है

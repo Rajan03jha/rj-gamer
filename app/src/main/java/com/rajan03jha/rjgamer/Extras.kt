@@ -28,6 +28,13 @@ val COUNTER_BACKGROUNDS = listOf("काला डिब्बा", "सफ़�
 val COUNTER_FORMATS = listOf("1,23,456 (भारतीय)", "123,456", "123K (छोटा)")
 val COUNTER_SOURCES = listOf("YouTube से लाइव (API key)", "Browser source लिंक (widget)", "हाथ से नंबर लिखें")
 
+/** टाइम के ऊपर की लिखावट; पहला खाली (सिर्फ़ टाइम), आखिरी आपकी अपनी */
+val TIMER_HEADINGS = listOf(
+    "", "LOADING… COMING SOON", "COMING SOON", "LOADING…", "PROCESSING…",
+    "LIVE STARTING SOON", "REACTION STARTING IN", "STAY TUNED",
+)
+val TIMER_STYLES = listOf("सिर्फ़ टाइम") + TIMER_HEADINGS.drop(1) + "अपनी लिखावट (नीचे लिखें)"
+
 const val SOURCE_YOUTUBE = 0
 const val SOURCE_BROWSER = 1
 const val SOURCE_MANUAL = 2
@@ -58,6 +65,20 @@ class Extras(context: Context) {
     val waiting get() = bool("waiting", false)
     val template get() = int("template", 0).coerceIn(0, WAIT_TEMPLATES.lastIndex)
     val muteOnWait get() = bool("muteOnWait", true)
+
+    val timerOn get() = bool("timerOn", false)
+    val timerStyle get() = int("timerStyle", 1).coerceIn(0, TIMER_STYLES.lastIndex)
+    val timerHeading get() = TIMER_HEADINGS.getOrNull(timerStyle) ?: str("timerCustom").trim()
+    val timerSize get() = int("timerSize", 9)
+    /** लाइव आने का समय (epoch millis) */
+    val timerEnd get() = str("timerEnd").toLongOrNull() ?: 0L
+    fun timerLeft() = (timerEnd - System.currentTimeMillis()).coerceAtLeast(0L)
+
+    fun timerText(): String {
+        val s = (timerLeft() + 999) / 1000
+        return if (s >= 3600) String.format(Locale.US, "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
+        else String.format(Locale.US, "%02d:%02d", s / 60, s % 60)
+    }
 
     fun waitTitle(i: Int) = str("title$i", WAIT_TEMPLATES[i].title)
     fun waitSubtitle(i: Int) = str("sub$i", WAIT_TEMPLATES[i].subtitle)
@@ -96,6 +117,12 @@ class Extras(context: Context) {
                 .put("text", countText()).put("label", label).put("style", style).put("font", font)
                 .put("background", background).put("c1", hex(color1)).put("c2", hex(color2)).put("size", size)
                 .put("x", float("counterX$key", 0.5f).toDouble()).put("y", float("counterY$key", 0.12f).toDouble()))
+        }
+        if (running && timerOn) {
+            // बचा हुआ समय भेजते हैं, ताकि लैपटॉप की घड़ी अलग हो तो भी सही चले
+            json.put("timer", JSONObject()
+                .put("left", timerLeft()).put("head", timerHeading).put("size", timerSize)
+                .put("x", float("timerX$key", 0.5f).toDouble()).put("y", float("timerY$key", 0.3f).toDouble()))
         }
         if (running && waiting) {
             val t = WAIT_TEMPLATES[template]

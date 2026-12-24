@@ -102,6 +102,51 @@ class CounterView(context: Context) : View(context) {
     }
 }
 
+/** लाइव आने तक उलटी गिनती */
+class TimerView(context: Context) : View(context) {
+    private val prefs = Extras(context)
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
+    private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC0B0E1A.toInt() }
+
+    private fun px(): Float {
+        val m = resources.displayMetrics
+        return minOf(m.widthPixels, m.heightPixels) * prefs.timerSize / 100f
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val size = px()
+        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        paint.textSize = size
+        var width = paint.measureText(prefs.timerText())
+        val title = prefs.timerHeading
+        val heading = title.isNotEmpty()
+        if (heading) {
+            paint.typeface = Typeface.DEFAULT_BOLD
+            paint.textSize = size * 0.4f
+            width = maxOf(width, paint.measureText(title))
+        }
+        setMeasuredDimension((width + size).toInt(), (size * if (heading) 2.05f else 1.45f).toInt())
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        val size = px()
+        val title = prefs.timerHeading
+        val heading = title.isNotEmpty()
+        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), size * 0.35f, size * 0.35f, box)
+        if (heading) {
+            paint.typeface = Typeface.DEFAULT_BOLD
+            paint.textSize = size * 0.4f
+            paint.color = 0xFFFFC14D.toInt()
+            canvas.drawText(title, width / 2f, size * 0.62f, paint)
+        }
+        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        paint.textSize = size
+        paint.color = Color.WHITE
+        canvas.drawText(prefs.timerText(), width / 2f, size * if (heading) 1.7f else 1.08f, paint)
+        postInvalidateDelayed(200)
+    }
+}
+
 /** फ़ोन पर पूरी स्क्रीन वाली "इंतज़ार करें" स्क्रीन */
 class WaitView(context: Context) : View(context) {
     private val prefs = Extras(context)
@@ -128,6 +173,10 @@ class WaitView(context: Context) : View(context) {
         canvas.drawRect(0f, 0f, w, h, background)
 
         paint.typeface = Typeface.DEFAULT_BOLD
+        if (prefs.timerOn) {
+            if (prefs.timerHeading.isNotEmpty()) line(canvas, prefs.timerHeading, h * 0.09f, u * 4.5f, 0xFFFFC14D.toInt())
+            line(canvas, prefs.timerText(), h * 0.17f, u * 10, Color.WHITE)
+        }
         val pulse = 1f + 0.08f * sin(time / 300.0).toFloat()
         line(canvas, t.emoji, h * 0.30f, u * 22 * pulse, Color.WHITE)
         line(canvas, prefs.waitTitle(i), h * 0.46f, u * 11, Color.WHITE)

@@ -85,7 +85,11 @@ class MainActivity : Activity() {
         button("सिर्फ़ कैमरा बंद करें") { stopCameraOnly() }
         button("🏷️ बैनर (ऊपर / नीचे, लॉक के साथ)") { startActivity(Intent(this, BannerActivity::class.java)) }
         camLock = toggle("🔒 कैमरा लॉक (उँगली लगने पर न हिले)", prefs.cameraLocked) { prefs.cameraLocked = it }
-        button("🔢 काउंटर, 💬 comments और ⏸ वेटिंग") { startActivity(Intent(this, ExtrasActivity::class.java)) }
+        button("🔢 काउंटर, ⏲ टाइमर, 💬 comments और ⏸ वेटिंग") { startActivity(Intent(this, ExtrasActivity::class.java)) }
+        button("⏲ टाइमर बंद करें") {
+            Extras(this).set("timerOn", false)
+            toast("टाइमर बंद हो गया")
+        }
         button("🔳 QR / पेमेंट बॉक्स") { startActivity(Intent(this, BoxActivity::class.java)) }
         camInfo = text("", 16f)
         button("📷 गेम के ऊपर कैमरा दिखाने की अनुमति दें") { askOverlay() }

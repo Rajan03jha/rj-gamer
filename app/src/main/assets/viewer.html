@@ -31,6 +31,9 @@
   #counter{position:absolute;text-align:center;white-space:nowrap;line-height:1.1;pointer-events:none;transition:transform .2s}
   #num{display:block}
   #lab{display:block;font:700 .3em system-ui,sans-serif;letter-spacing:.15em}
+  #timer{position:absolute;text-align:center;white-space:nowrap;line-height:1.15;pointer-events:none;background:#0b0e1acc;border-radius:.35em;padding:.15em .5em}
+  #tHead{display:block;font:700 .4em system-ui,sans-serif;color:#ffc14d}
+  #tTime{display:block;font-weight:700;font-family:monospace}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -41,6 +44,7 @@
   <div id="face" hidden><img id="back" alt=""><div id="clip"><video id="cam" autoplay muted playsinline></video></div><img id="front" alt=""></div>
   <div id="wait" hidden><div id="wEmoji"></div><div id="wTitle"></div><div id="wSub"></div><div id="dots"><i></i><i></i><i></i></div></div>
   <div id="counter" hidden><span id="num"></span><span id="lab"></span></div>
+  <div id="timer" hidden><span id="tHead"></span><span id="tTime"></span></div>
   <audio id="audio" autoplay></audio>
   <button id="sound">🔊 आवाज़ चालू करें</button>
 </div>
@@ -90,8 +94,25 @@ function renderExtras() {
   lastCount = c.text;
 }
 
+// काउंटडाउन टाइमर
+let timerEnd = 0;
+function renderTimer() {
+  const t = (state.extras || {}).timer, box = $('timer');
+  box.hidden = !t;
+  if (!t) return;
+  const s = Math.ceil(Math.max(0, timerEnd - performance.now()) / 1000);
+  const two = n => String(n).padStart(2, '0');
+  $('tTime').textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + two(Math.floor(s / 60) % 60) + ':' + two(s % 60);
+  $('tHead').textContent = t.head; $('tHead').hidden = !t.head;
+  box.style.fontSize = t.size / 100 * Math.min(innerWidth, innerHeight) + 'px';
+  box.style.left = t.x * Math.max(0, innerWidth - box.offsetWidth) + 'px';
+  box.style.top = t.y * Math.max(0, innerHeight - box.offsetHeight) + 'px';
+}
+setInterval(renderTimer, 200);
+
 function render() {
   renderExtras();
+  renderTimer();
   const reason = state.reason;
   card.hidden = !reason;
   if (reason) msg.textContent = texts[reason] || '';
@@ -116,14 +137,15 @@ function retry(text) {
   clearTimeout(timer);
   if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
   card.hidden = false; face.hidden = true; msg.textContent = text;
-  $('wait').hidden = true; $('counter').hidden = true;
+  $('wait').hidden = true; $('counter').hidden = true; $('timer').hidden = true;
+  state.extras = null;
   timer = setTimeout(connect, 2500);
 }
 
 async function connect() {
   const me = pc = new RTCPeerConnection({iceServers: []});
   channel = me.createDataChannel('ctl');
-  channel.onmessage = e => { const s = JSON.parse(e.data); state = s; if (!drag) layout = s.layout; render(); };
+  channel.onmessage = e => { const s = JSON.parse(e.data); state = s; const t = (s.extras || {}).timer; if (t) timerEnd = performance.now() + t.left; if (!drag) layout = s.layout; render(); };
   const s = me.addTransceiver('video', {direction:'recvonly'});
   const c = me.addTransceiver('video', {direction:'recvonly'});
   const a = me.addTransceiver('audio', {direction:'recvonly'});

@@ -2,6 +2,7 @@ package com.rajan03jha.rjgamer
 
 import android.Manifest
 import android.app.Activity
+import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
@@ -27,6 +28,7 @@ import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import java.util.Calendar
 
 /** काउंटर और वेटिंग स्क्रीन की सेटिंग */
 class ExtrasActivity : Activity() {
@@ -36,6 +38,7 @@ class ExtrasActivity : Activity() {
     private lateinit var status: TextView
     private val ticker = Handler(Looper.getMainLooper())
     private var chatLock: Switch? = null
+    private lateinit var timerStatus: TextView
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         preview.update()
         if (key == "chatLocked") chatLock?.isChecked = prefs.bool("chatLocked", false)
@@ -43,6 +46,7 @@ class ExtrasActivity : Activity() {
     private val tick = object : Runnable {
         override fun run() {
             status.text = ExtrasService.status
+            timerStatus.text = if (prefs.timerOn) "बचा हुआ समय: ${prefs.timerText()}" else "टाइमर बंद है"
             ticker.postDelayed(this, 1000)
         }
     }
@@ -64,8 +68,8 @@ class ExtrasActivity : Activity() {
         button("▶ चालू करें") { launch(ExtrasService.START) }
         button("✖ बंद करें") { stopService(Intent(this, ExtrasService::class.java)) }
         button("⏸ / ▶ वेटिंग स्क्रीन अभी बदलें") { launch(ExtrasService.WAIT) }
-        toggle("तैरता ⏸ बटन दिखाएँ", "floatButton", true)
-        toggle("🔒 काउंटर और ⏸ बटन की जगह लॉक करें", "locked", false)
+        toggle("तैरता ☰ शॉर्टकट मेन्यू बटन दिखाएँ", "floatButton", true)
+        toggle("🔒 काउंटर, टाइमर और ☰ बटन की जगह लॉक करें", "locked", false)
 
         text("🔢 Subscriber counter", 20f)
         preview = add(CounterView(this), -2)
@@ -123,6 +127,22 @@ class ExtrasActivity : Activity() {
             color("दूसरा रंग (ग्रेडिएंट / आउटलाइन / 3D)", "color2", prefs.color2)
         }
 
+        text("⏲ काउंटडाउन टाइमर", 20f)
+        timerStatus = text("", 16f)
+        text("टाइम के साथ क्या दिखे", 14f)
+        spinner(TIMER_STYLES, prefs.timerStyle) { prefs.set("timerStyle", it) }
+        input("अपनी लिखावट", "timerCustom")
+        button("🕘 कितने बजे लाइव आना है? (समय चुनें)") { pickTime() }
+        input("या इतने मिनट बाद", "timerMinutes", InputType.TYPE_CLASS_NUMBER)
+        button("▶ मिनट वाला टाइमर शुरू करें") {
+            val minutes = prefs.str("timerMinutes").toIntOrNull()
+            if (minutes == null || minutes !in 1..1440) toast("1 से 1440 के बीच मिनट लिखें")
+            else startTimer(System.currentTimeMillis() + minutes * 60_000L)
+        }
+        button("✖ टाइमर बंद करें") { prefs.set("timerOn", false) }
+        text("टाइमर का साइज़", 14f)
+        seek(4, 22, "timerSize", 9)
+
         text("💬 Live comments", 20f)
         toggle("comments फ़ोन की स्क्रीन पर दिखाएँ", "chatOn", false)
         input("आपके लाइव का लिंक", "video", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
@@ -176,6 +196,27 @@ class ExtrasActivity : Activity() {
         prefs.store.unregisterOnSharedPreferenceChangeListener(listener)
         ticker.removeCallbacks(tick)
         super.onPause()
+    }
+
+    /** चुना हुआ समय निकल चुका हो तो अगले दिन का माना जाता है */
+    private fun pickTime() {
+        val now = Calendar.getInstance()
+        TimePickerDialog(this, { _, hour, minute ->
+            val end = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, hour)
+                set(Calendar.MINUTE, minute)
+                set(Calendar.SECOND, 0)
+                set(Calendar.MILLISECOND, 0)
+                if (timeInMillis <= System.currentTimeMillis()) add(Calendar.DAY_OF_MONTH, 1)
+            }
+            startTimer(end.timeInMillis)
+        }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false).show()
+    }
+
+    private fun startTimer(end: Long) {
+        prefs.set("timerEnd", end.toString())
+        prefs.set("timerOn", true)
+        launch(ExtrasService.START)
     }
 
     private fun launch(action: String) {
