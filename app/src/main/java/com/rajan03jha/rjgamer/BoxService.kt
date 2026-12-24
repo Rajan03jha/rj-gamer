@@ -63,6 +63,7 @@ class BoxService : Service() {
         startForeground(5, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         if (!started) {
             started = true
+            running = true
             prefs.registerOnSharedPreferenceChangeListener(listener)
         }
         if (intent.action == LOCK) prefs.edit().putBoolean("locked", !locked()).apply()
@@ -195,6 +196,7 @@ class BoxService : Service() {
     override fun onDestroy() {
         if (started) prefs.unregisterOnSharedPreferenceChangeListener(listener)
         started = false
+        running = false
         main.removeCallbacksAndMessages(null)
         box?.let { runCatching { windows.removeViewImmediate(it) } }
         box = null
@@ -205,6 +207,8 @@ class BoxService : Service() {
         const val START = "start"
         const val STOP = "stop"
         const val LOCK = "lock"
+        @Volatile var running = false
+            private set
         private const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS

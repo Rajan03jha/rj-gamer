@@ -26,11 +26,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
-import android.widget.LinearLayout
 import android.widget.TextView
 import kotlin.concurrent.thread
 import kotlin.math.abs
@@ -43,6 +40,7 @@ class ExtrasService : Service() {
     private var counter: View? = null
     private var counterSource = -1
     private var loadedUrl = ""
+    private var loadedReload = 0
     private var button: TextView? = null
     private var timer: FrameLayout? = null
     private var browser: BrowserBox? = null
@@ -52,8 +50,8 @@ class ExtrasService : Service() {
             openBrowser()
         }
     }
-    private var menu: View? = null
     private var cover: View? = null
+    private lateinit var menu: FloatMenu
     private var fetching = false
     private var chat: ScrollView? = null
     private val chatLines = ArrayDeque<ChatLine>()
@@ -238,6 +236,7 @@ class ExtrasService : Service() {
         super.onCreate()
         prefs = Extras(this)
         windows = getSystemService(WindowManager::class.java)
+        menu = FloatMenu(this, prefs, ::shortcuts)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -332,16 +331,7 @@ class ExtrasService : Service() {
 
         var view = counter
         if (view == null) {
-            view = if (browser) WebView(this).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                webViewClient = WebViewClient()
-                setBackgroundColor(Color.TRANSPARENT)
-                loadedUrl = ""
-            } else CounterView(this)
+            view = if (browser) CroppedSource(this, prefs).also { loadedUrl = "" } else CounterView(this)
             val p = params(1, 1)
             drag(view, p, "counter", 0.5f, 0.12f, null)
             view.layoutParams = p
@@ -349,13 +339,16 @@ class ExtrasService : Service() {
         }
         val p = view.layoutParams as WindowManager.LayoutParams
         val short = minOf(screen().width(), screen().height())
-        if (view is WebView) {
-            if (loadedUrl != url) {
+        if (view is CroppedSource) {
+            val reload = prefs.int("webReload", 0)
+            if (loadedUrl != url || loadedReload != reload) {
                 loadedUrl = url
-                view.loadUrl(url)
+                loadedReload = reload
+                view.web.loadUrl(url)
             }
-            p.width = short * prefs.int("webWidth", 60) / 100
-            p.height = short * prefs.int("webHeight", 30) / 100
+            val (width, height) = view.update()
+            p.width = width
+            p.height = height
         } else if (view is CounterView) {
             view.update()
             view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -370,7 +363,10 @@ class ExtrasService : Service() {
     }
 
     private fun showButton() {
-        if (!prefs.bool("floatButton", true)) return removeButton()
+        if (!prefs.bool("floatButton", true)) {
+            menu.close()
+            return removeButton()
+        }
         var view = button
         if (view == null) {
             view = TextView(this).apply {
@@ -381,7 +377,7 @@ class ExtrasService : Service() {
             val size = (52 * resources.displayMetrics.density).toInt()
             val p = params(size, size)
             view.layoutParams = p
-            drag(view, p, "button", 0.98f, 0.45f, { if (menu == null) showMenu() else removeMenu() })
+            drag(view, p, "button", 0.98f, 0.45f, { menu.toggle() })
             button = view
         }
         // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
@@ -396,71 +392,28 @@ class ExtrasService : Service() {
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
     }
 
-    /** गोल बटन दबाने पर शॉर्टकट मेन्यू; बाहर छूने पर बंद */
-    @SuppressLint("ClickableViewAccessibility")
-    private fun showMenu() {
-        val pad = (10 * resources.displayMetrics.density).toInt()
-        val list = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad, pad, pad)
-            background = GradientDrawable().apply {
-                cornerRadius = 32f
-                setColor(0xF20B0E1A.toInt())
-            }
-        }
-        fun item(label: String, click: () -> Unit) = list.addView(
-            Button(this).apply {
-                text = label
-                isAllCaps = false
-                setOnClickListener {
-                    removeMenu()
-                    click()
-                }
-            },
-            LinearLayout.LayoutParams(-1, -2),
-        )
-        fun switch(name: String, key: String, on: Boolean) =
-            item("$name ${if (on) "बंद करें" else "चालू करें"}") { prefs.set(key, !on) }
-
-        item(if (prefs.waiting) "▶ LIVE पर वापस" else "⏸ वेटिंग स्क्रीन") { prefs.set("waiting", !prefs.waiting) }
+    /** गोल बटन वाले menu में टाइमर और ब्राउज़र के बटन */
+    private fun shortcuts(): List<Pair<String, () -> Unit>> = buildList {
         // समय निकल चुका हो तो नया समय चुनना होगा
-        if (prefs.timerOn || prefs.timerLeft() > 0) switch("⏲ टाइमर", "timerOn", prefs.timerOn)
+        if (prefs.timerOn || prefs.timerLeft() > 0) {
+            add("⏲ टाइमर ${if (prefs.timerOn) "बंद करें" else "चालू करें"}" to { prefs.set("timerOn", !prefs.timerOn) })
+        }
         if (prefs.timerOn) {
-            item("➕ 1 मिनट") { addTime(60_000L) }
-            item("➖ 1 मिनट") { addTime(-60_000L) }
+            add("➕ 1 मिनट" to { addTime(60_000L) })
+            add("➖ 1 मिनट" to { addTime(-60_000L) })
+            add("🔤 लिखावट बदलें" to {
+                // खाली "अपनी लिखावट" को छोड़ देते हैं
+                val count = if (prefs.str("timerCustom").isBlank()) TIMER_HEADINGS.size else TIMER_STYLES.size
+                prefs.set("timerStyle", (prefs.timerStyle + 1) % count)
+            })
         }
-        item("🕘 समय और स्टाइल बदलें") { openSettings() }
-        item("🌐 ब्राउज़र ${if (browser == null) "खोलें" else "बंद करें"}") {
+        add("🕘 समय और स्टाइल बदलें" to { openSettings() })
+        add("🌐 ब्राउज़र ${if (browser == null) "खोलें" else "बंद करें"}" to {
             if (browser == null) openBrowser() else closeBrowser()
-        }
-        if (prefs.timerOn) item("🔤 लिखावट बदलें") {
-            // खाली "अपनी लिखावट" को छोड़ देते हैं
-            val count = if (prefs.str("timerCustom").isBlank()) TIMER_HEADINGS.size else TIMER_STYLES.size
-            prefs.set("timerStyle", (prefs.timerStyle + 1) % count)
-        }
-        switch("🔢 काउंटर", "counterOn", prefs.counterOn)
-        switch("💬 comments", "chatOn", prefs.bool("chatOn", false))
-        item("✖ मेन्यू बंद करें") {}
-
-        val scroll = ScrollView(this).apply {
-            addView(list)
-            setOnTouchListener { _, e ->
-                if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) removeMenu()
-                false
-            }
-        }
-        val p = params((240 * resources.displayMetrics.density).toInt(), WindowManager.LayoutParams.WRAP_CONTENT)
-        p.gravity = Gravity.CENTER
-        p.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
-        windows.addView(scroll, p)
-        menu = scroll
+        })
     }
 
-    private fun removeMenu() {
-        menu?.let { runCatching { windows.removeViewImmediate(it) } }
-        menu = null
-    }
+
 
     private fun addTime(millis: Long) =
         prefs.set("timerEnd", (System.currentTimeMillis() + maxOf(1000L, prefs.timerLeft() + millis)).toString())
@@ -671,7 +624,7 @@ class ExtrasService : Service() {
     private fun removeCounter() {
         counter?.let {
             runCatching { windows.removeViewImmediate(it) }
-            (it as? WebView)?.destroy()
+            (it as? CroppedSource)?.web?.destroy()
         }
         counter = null
     }
@@ -683,7 +636,7 @@ class ExtrasService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        removeMenu()
+        menu.close()
         main.post {
             refresh()
             if (running) prefs.set("moved", prefs.int("moved", 0) + 1)
@@ -700,7 +653,7 @@ class ExtrasService : Service() {
         removeButton()
         removeTimer()
         removeBrowser()
-        removeMenu()
+        menu.close()
         showChat()
         showCover(false)
         // StreamService इसे सुनकर लाइव को सामान्य कर देता है

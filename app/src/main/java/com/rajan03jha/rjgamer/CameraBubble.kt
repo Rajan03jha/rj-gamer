@@ -101,6 +101,7 @@ class CameraBubble(private val context: Context, egl: EglBase.Context) {
             p.width = outerW
             p.height = outerH
             place(p)
+            hide(p, !l.visible)
             decorate(l, w, h)
             windows.updateViewLayout(it, p)
             return
@@ -175,10 +176,18 @@ class CameraBubble(private val context: Context, egl: EglBase.Context) {
             true
         }
 
+        hide(p, !l.visible)
         decorate(l, w, h)
         windows.addView(root, p)
         view = root
         params = p
+    }
+
+    /** छुपाने पर खिड़की अदृश्य और touch आर-पार; कैमरा चलता रहता है */
+    private fun hide(p: WindowManager.LayoutParams, hidden: Boolean) {
+        p.alpha = if (hidden) 0f else 1f
+        p.flags = if (hidden) p.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        else p.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
     }
 
     /** shape के हिसाब से काटने वाला डिब्बा */

@@ -68,7 +68,7 @@ class ExtrasActivity : Activity() {
         button("▶ चालू करें") { launch(ExtrasService.START) }
         button("✖ बंद करें") { stopService(Intent(this, ExtrasService::class.java)) }
         button("⏸ / ▶ वेटिंग स्क्रीन अभी बदलें") { launch(ExtrasService.WAIT) }
-        toggle("तैरता ☰ शॉर्टकट मेन्यू बटन दिखाएँ", "floatButton", true)
+        toggle("तैरता ☰ menu बटन दिखाएँ", "floatButton", true)
         toggle("🔒 काउंटर, टाइमर और ☰ बटन की जगह लॉक करें", "locked", false)
 
         text("🔢 Subscriber counter", 20f)
@@ -103,10 +103,11 @@ class ExtrasActivity : Activity() {
         into(browser) {
             input("Browser source लिंक (https://…)", "url", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
             text("किसी भी subscriber widget का लिंक। उसका रंग और डिज़ाइन उसी वेबसाइट पर बदलें। OBS वाले लाइव में यह लिंक सीधे OBS में Browser source बनाकर जोड़ें।", 13f)
-            text("चौड़ाई", 14f)
-            seek(20, 100, "webWidth", 60)
-            text("ऊँचाई", 14f)
-            seek(10, 100, "webHeight", 30)
+            button("👆 पेज खोलें: tap / login / crop / पारदर्शी") {
+                if (prefs.str("url").trim().startsWith("https://")) {
+                    startActivity(Intent(this, BrowserActivity::class.java))
+                } else toast("पहले https:// वाला लिंक डालें")
+            }
         }
         into(manual) {
             input("Subscriber की संख्या", "manual", InputType.TYPE_CLASS_NUMBER)
