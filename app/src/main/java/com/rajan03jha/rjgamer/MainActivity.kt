@@ -87,6 +87,8 @@ class MainActivity : Activity() {
         camLock = toggle("🔒 कैमरा लॉक (उँगली लगने पर न हिले)", prefs.cameraLocked) { prefs.cameraLocked = it }
         button("🔢 काउंटर, 💬 comments और ⏸ वेटिंग") { startActivity(Intent(this, ExtrasActivity::class.java)) }
         button("🔳 QR / पेमेंट बॉक्स") { startActivity(Intent(this, BoxActivity::class.java)) }
+        button("🔍 Google सर्च खिड़की (दिखाओ / छुपाओ)") { toggleSearch() }
+        button("सर्च खिड़की बंद करें") { stopService(Intent(this, SearchService::class.java)) }
         camInfo = text("", 16f)
         button("📷 गेम के ऊपर कैमरा दिखाने की अनुमति दें") { askOverlay() }
         button("🔄 कैमरा दोबारा चालू करें") {
@@ -193,6 +195,17 @@ class MainActivity : Activity() {
                 android.net.Uri.parse("package:$packageName"),
             )
         )
+    }
+
+    private fun toggleSearch() {
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            toast("'Display over other apps' चालू करें, फिर यही बटन दोबारा दबाएँ")
+            return askOverlay()
+        }
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), CAMERA_ONLY_REQUEST)
+        }
+        startForegroundService(Intent(this, SearchService::class.java).setAction(SearchService.TOGGLE))
     }
 
     private fun startCameraOnly() {

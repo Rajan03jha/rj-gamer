@@ -76,5 +76,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="User-placed floating picture box shown over other apps" />
         </service>
+        <service
+            android:name=".SearchService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-controlled floating web search window shown over other apps" />
+        </service>
     </application>
 </manifest>
