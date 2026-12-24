@@ -1,6 +1,7 @@
 package com.rajan03jha.rjgamer
 
 import android.content.Context
+import android.graphics.Color
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -34,6 +35,10 @@ val TIMER_HEADINGS = listOf(
     "LIVE STARTING SOON", "REACTION STARTING IN", "STAY TUNED",
 )
 val TIMER_STYLES = listOf("सिर्फ़ टाइम") + TIMER_HEADINGS.drop(1) + "अपनी लिखावट (नीचे लिखें)"
+
+val TIMER_COLOR_NAMES = listOf("सफ़ेद", "पीला", "लाल", "आसमानी", "गुलाबी")
+val TIMER_COLORS = listOf(0xFFFFFFFF, 0xFFFFD60A, 0xFFFF2D55, 0xFF35D0FF, 0xFFFF5CD6).map { it.toInt() }
+val TIMER_BACKGROUNDS = listOf("काला डिब्बा", "हरा (green screen)", "बिना डिब्बा")
 
 const val SOURCE_YOUTUBE = 0
 const val SOURCE_BROWSER = 1
@@ -69,7 +74,12 @@ class Extras(context: Context) {
     val timerOn get() = bool("timerOn", false)
     val timerStyle get() = int("timerStyle", 1).coerceIn(0, TIMER_STYLES.lastIndex)
     val timerHeading get() = TIMER_HEADINGS.getOrNull(timerStyle) ?: str("timerCustom").trim()
-    val timerSize get() = int("timerSize", 9)
+    val timerColor get() = TIMER_COLORS.getOrElse(int("timerColor", 0)) { Color.WHITE }
+    val timerBack get() = int("timerBack", 0)
+    val timerGlow get() = bool("timerGlow", false)
+    /** टाइमर और ब्राउज़र का बॉक्स, स्क्रीन का हिस्सा (0..1); सीधे और आड़े का अलग */
+    fun boxWidth(key: String) = float("timerW$key", if (key == "Land") 0.45f else 0.8f)
+    fun boxHeight(key: String) = float("timerH$key", if (key == "Land") 0.4f else 0.22f)
     /** लाइव आने का समय (epoch millis) */
     val timerEnd get() = str("timerEnd").toLongOrNull() ?: 0L
     fun timerLeft() = (timerEnd - System.currentTimeMillis()).coerceAtLeast(0L)
@@ -121,7 +131,8 @@ class Extras(context: Context) {
         if (running && timerOn) {
             // बचा हुआ समय भेजते हैं, ताकि लैपटॉप की घड़ी अलग हो तो भी सही चले
             json.put("timer", JSONObject()
-                .put("left", timerLeft()).put("head", timerHeading).put("size", timerSize)
+                .put("left", timerLeft()).put("head", timerHeading).put("w", boxWidth(key).toDouble()).put("h", boxHeight(key).toDouble())
+                .put("color", hex(timerColor)).put("bg", timerBack).put("glow", timerGlow)
                 .put("x", float("timerX$key", 0.5f).toDouble()).put("y", float("timerY$key", 0.3f).toDouble()))
         }
         if (running && waiting) {

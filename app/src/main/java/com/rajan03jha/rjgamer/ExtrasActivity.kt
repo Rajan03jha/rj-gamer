@@ -140,8 +140,22 @@ class ExtrasActivity : Activity() {
             else startTimer(System.currentTimeMillis() + minutes * 60_000L)
         }
         button("✖ टाइमर बंद करें") { prefs.set("timerOn", false) }
-        text("टाइमर का साइज़", 14f)
-        seek(4, 22, "timerSize", 9)
+        button("➕ 1 मिनट") { addTime(60_000L) }
+        button("➖ 1 मिनट") { addTime(-60_000L) }
+        text("नंबर का रंग", 14f)
+        spinner(TIMER_COLOR_NAMES, prefs.int("timerColor", 0)) { prefs.set("timerColor", it) }
+        text("टाइमर के पीछे", 14f)
+        spinner(TIMER_BACKGROUNDS, prefs.timerBack) { prefs.set("timerBack", it) }
+        toggle("नियॉन चमक", "timerGlow", false)
+        text("बॉक्स की चौड़ाई (स्क्रीन पर कोना ◢ खींचकर भी बदलें)", 14f)
+        seek(20, 100, "boxW", (prefs.boxWidth("Port") * 100).toInt()) {
+            for (k in listOf("Port", "Land")) prefs.set("timerW$k", it / 100f)
+        }
+        text("बॉक्स की ऊँचाई", 14f)
+        seek(8, 90, "boxH", (prefs.boxHeight("Port") * 100).toInt()) {
+            for (k in listOf("Port", "Land")) prefs.set("timerH$k", it / 100f)
+        }
+        toggle("टाइम खत्म होते ही ब्राउज़र खुले", "autoBrowser", false)
 
         text("💬 Live comments", 20f)
         toggle("comments फ़ोन की स्क्रीन पर दिखाएँ", "chatOn", false)
@@ -213,6 +227,11 @@ class ExtrasActivity : Activity() {
         }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), false).show()
     }
 
+    private fun addTime(millis: Long) {
+        if (!prefs.timerOn) return toast("पहले टाइमर चालू करें")
+        prefs.set("timerEnd", (System.currentTimeMillis() + maxOf(1000L, prefs.timerLeft() + millis)).toString())
+    }
+
     private fun startTimer(end: Long) {
         prefs.set("timerEnd", end.toString())
         prefs.set("timerOn", true)
@@ -275,11 +294,14 @@ class ExtrasActivity : Activity() {
         })
     }
 
-    private fun seek(low: Int, high: Int, key: String, default: Int) = add(SeekBar(this).apply {
+    private fun seek(
+        low: Int, high: Int, key: String, default: Int,
+        changed: (Int) -> Unit = { prefs.set(key, it) },
+    ) = add(SeekBar(this).apply {
         min = low
         max = high
         progress = prefs.int(key, default)
-        setOnSeekBarChangeListener(onChange { prefs.set(key, it) })
+        setOnSeekBarChangeListener(onChange(changed))
     })
 
     private fun onChange(changed: (Int) -> Unit) = object : SeekBar.OnSeekBarChangeListener {

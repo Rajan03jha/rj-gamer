@@ -44,7 +44,14 @@ class ExtrasService : Service() {
     private var counterSource = -1
     private var loadedUrl = ""
     private var button: TextView? = null
-    private var timer: TimerView? = null
+    private var timer: FrameLayout? = null
+    private var browser: BrowserBox? = null
+    private val timerDone = Runnable {
+        if (running && prefs.timerOn && prefs.timerLeft() == 0L) {
+            prefs.set("timerOn", false)
+            openBrowser()
+        }
+    }
     private var menu: View? = null
     private var cover: View? = null
     private var fetching = false
@@ -310,6 +317,7 @@ class ExtrasService : Service() {
         showCover(prefs.waiting && !StreamService.running)
         showButton()
         showTimer()
+        browser?.visibility = if (cover != null) View.GONE else View.VISIBLE
         getSystemService(NotificationManager::class.java).notify(4, notification())
     }
 
@@ -417,7 +425,14 @@ class ExtrasService : Service() {
         item(if (prefs.waiting) "▶ LIVE पर वापस" else "⏸ वेटिंग स्क्रीन") { prefs.set("waiting", !prefs.waiting) }
         // समय निकल चुका हो तो नया समय चुनना होगा
         if (prefs.timerOn || prefs.timerLeft() > 0) switch("⏲ टाइमर", "timerOn", prefs.timerOn)
-        item("🕘 टाइमर का समय सेट करें") { openSettings() }
+        if (prefs.timerOn) {
+            item("➕ 1 मिनट") { addTime(60_000L) }
+            item("➖ 1 मिनट") { addTime(-60_000L) }
+        }
+        item("🕘 समय और स्टाइल बदलें") { openSettings() }
+        item("🌐 ब्राउज़र ${if (browser == null) "खोलें" else "बंद करें"}") {
+            if (browser == null) openBrowser() else closeBrowser()
+        }
         if (prefs.timerOn) item("🔤 लिखावट बदलें") {
             // खाली "अपनी लिखावट" को छोड़ देते हैं
             val count = if (prefs.str("timerCustom").isBlank()) TIMER_HEADINGS.size else TIMER_STYLES.size
@@ -447,36 +462,131 @@ class ExtrasService : Service() {
         menu = null
     }
 
+    private fun addTime(millis: Long) =
+        prefs.set("timerEnd", (System.currentTimeMillis() + maxOf(1000L, prefs.timerLeft() + millis)).toString())
+
     private fun openSettings() = startActivity(
         Intent(this, ExtrasActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     )
 
     private fun showTimer() {
-        if (!prefs.timerOn) return removeTimer()
-        val view = timer ?: TimerView(this).also {
+        // टाइम खत्म होते ही ब्राउज़र (अगर चुना हो)
+        if (!prefs.timerOn || !prefs.bool("autoBrowser", false)) main.removeCallbacks(timerDone)
+        else if (prefs.timerLeft() > 0) {
+            main.removeCallbacks(timerDone)
+            main.postDelayed(timerDone, prefs.timerLeft())
+        }
+        if (!prefs.timerOn || browser != null) return removeTimer()
+        var view = timer
+        if (view == null) {
+            val handle = TextView(this).apply {
+                text = "◢"
+                textSize = 22f
+                gravity = Gravity.END or Gravity.BOTTOM
+                setTextColor(Color.WHITE)
+                setShadowLayer(6f, 0f, 0f, Color.BLACK)
+            }
+            val corner = (40 * resources.displayMetrics.density).toInt()
+            view = FrameLayout(this).apply {
+                addView(TimerView(context))
+                addView(handle, FrameLayout.LayoutParams(corner, corner, Gravity.BOTTOM or Gravity.END))
+            }
             val p = params(1, 1)
-            it.layoutParams = p
-            drag(it, p, "timer", 0.5f, 0.3f, null)
-            timer = it
+            view.layoutParams = p
+            drag(view, p, "timer", 0.5f, 0.3f, null)
+            resizable(handle, view, p)
+            timer = view
         }
         // वेटिंग स्क्रीन पर टाइम पहले से बना है
         view.visibility = if (cover != null) View.GONE else View.VISIBLE
-        view.requestLayout()
-        view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val p = view.layoutParams as WindowManager.LayoutParams
-        p.width = view.measuredWidth
-        p.height = view.measuredHeight
+        sizeBox(p)
         val locked = prefs.bool("locked", false)
+        view.getChildAt(1).visibility = if (locked) View.GONE else View.VISIBLE
         p.flags = if (locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
         p.alpha = if (locked) 0.8f else 1f
         place(p, "timer", 0.5f, 0.3f)
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
-        view.invalidate()
+    }
+
+    private fun sizeBox(p: WindowManager.LayoutParams) {
+        val key = orientationKey()
+        p.width = (screen().width() * prefs.boxWidth(key)).toInt()
+        p.height = (screen().height() * prefs.boxHeight(key)).toInt()
+    }
+
+    /** कोना खींचकर बॉक्स का साइज़ (crop जैसा) */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun resizable(handle: View, window: View, p: WindowManager.LayoutParams) {
+        var width = 0
+        var height = 0
+        var touchX = 0f
+        var touchY = 0f
+        handle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    width = p.width; height = p.height; touchX = e.rawX; touchY = e.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    p.width = (width + (e.rawX - touchX).toInt()).coerceIn(screen().width() / 5, screen().width())
+                    p.height = (height + (e.rawY - touchY).toInt()).coerceIn(screen().height() / 12, screen().height())
+                    windows.updateViewLayout(window, p)
+                }
+                MotionEvent.ACTION_UP -> {
+                    val key = orientationKey()
+                    val maxX = (screen().width() - p.width).coerceAtLeast(0)
+                    val maxY = (screen().height() - p.height).coerceAtLeast(0)
+                    // ऊपर-बायाँ कोना अपनी जगह रहे
+                    prefs.set("timerX$key", if (maxX == 0) 0f else (p.x.toFloat() / maxX).coerceIn(0f, 1f))
+                    prefs.set("timerY$key", if (maxY == 0) 0f else (p.y.toFloat() / maxY).coerceIn(0f, 1f))
+                    prefs.set("timerW$key", p.width.toFloat() / screen().width())
+                    prefs.set("timerH$key", p.height.toFloat() / screen().height())
+                    prefs.set("moved", prefs.int("moved", 0) + 1)
+                }
+            }
+            true
+        }
     }
 
     private fun removeTimer() {
         timer?.let { runCatching { windows.removeViewImmediate(it) } }
         timer = null
+    }
+
+    /** टाइमर वाली जगह पर ही ब्राउज़र; यह सिर्फ़ फ़ोन पर दिखता है */
+    private fun openBrowser() {
+        if (browser != null) return
+        val view = BrowserBox(this) { closeBrowser() }
+        val p = params(1, 1)
+        // लिखने के लिए keyboard चाहिए, और बाहर का touch गेम को जाए
+        p.flags = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        p.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        view.layoutParams = p
+        sizeBox(p)
+        // इससे छोटा ब्राउज़र इस्तेमाल नहीं हो पाता
+        val dp = resources.displayMetrics.density
+        p.width = maxOf(p.width, minOf((260 * dp).toInt(), screen().width()))
+        p.height = maxOf(p.height, minOf((300 * dp).toInt(), screen().height()))
+        place(p, "timer", 0.5f, 0.3f)
+        drag(view.move, p, "timer", 0.5f, 0.3f, null, "browserLock", view)
+        resizable(view.resize, view, p)
+        windows.addView(view, p)
+        browser = view
+        refresh()
+    }
+
+    private fun closeBrowser() {
+        removeBrowser()
+        refresh()
+    }
+
+    private fun removeBrowser() {
+        browser?.let {
+            runCatching { windows.removeViewImmediate(it) }
+            it.destroy()
+        }
+        browser = null
     }
 
     private fun showCover(show: Boolean) {
@@ -520,7 +630,7 @@ class ExtrasService : Service() {
     @SuppressLint("ClickableViewAccessibility")
     private fun drag(
         view: View, p: WindowManager.LayoutParams, name: String, x: Float, y: Float, click: (() -> Unit)?,
-        lockKey: String = "locked",
+        lockKey: String = "locked", window: View? = null,
     ) {
         val slop = ViewConfiguration.get(this).scaledTouchSlop
         var startX = 0
@@ -540,7 +650,7 @@ class ExtrasService : Service() {
                     if (moved && !prefs.bool(lockKey, false)) {
                         p.x = (startX + (e.rawX - touchX).toInt()).coerceIn(0, maxX)
                         p.y = (startY + (e.rawY - touchY).toInt()).coerceIn(0, maxY)
-                        windows.updateViewLayout(v, p)
+                        windows.updateViewLayout(window ?: v, p)
                     }
                 }
                 MotionEvent.ACTION_UP -> {
@@ -589,6 +699,7 @@ class ExtrasService : Service() {
         removeCounter()
         removeButton()
         removeTimer()
+        removeBrowser()
         removeMenu()
         showChat()
         showCover(false)

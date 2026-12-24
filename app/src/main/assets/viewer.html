@@ -31,9 +31,9 @@
   #counter{position:absolute;text-align:center;white-space:nowrap;line-height:1.1;pointer-events:none;transition:transform .2s}
   #num{display:block}
   #lab{display:block;font:700 .3em system-ui,sans-serif;letter-spacing:.15em}
-  #timer{position:absolute;text-align:center;white-space:nowrap;line-height:1.15;pointer-events:none;background:#0b0e1acc;border-radius:.35em;padding:.15em .5em}
-  #tHead{display:block;font:700 .4em system-ui,sans-serif;color:#ffc14d}
-  #tTime{display:block;font-weight:700;font-family:monospace}
+  #timer{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;white-space:nowrap;line-height:1.1;overflow:hidden;pointer-events:none}
+  #tHead{font:700 1em system-ui,sans-serif}
+  #tTime{font-weight:700;font-family:monospace}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -103,10 +103,17 @@ function renderTimer() {
   const s = Math.ceil(Math.max(0, timerEnd - performance.now()) / 1000);
   const two = n => String(n).padStart(2, '0');
   $('tTime').textContent = (s >= 3600 ? Math.floor(s / 3600) + ':' : '') + two(Math.floor(s / 60) % 60) + ':' + two(s % 60);
-  $('tHead').textContent = t.head; $('tHead').hidden = !t.head;
-  box.style.fontSize = t.size / 100 * Math.min(innerWidth, innerHeight) + 'px';
-  box.style.left = t.x * Math.max(0, innerWidth - box.offsetWidth) + 'px';
-  box.style.top = t.y * Math.max(0, innerHeight - box.offsetHeight) + 'px';
+  const head = $('tHead'), time = $('tTime'), w = t.w * innerWidth, h = t.h * innerHeight;
+  Object.assign(box.style, {width:w+'px', height:h+'px', left:t.x*Math.max(0, innerWidth-w)+'px', top:t.y*Math.max(0, innerHeight-h)+'px',
+    background:['#0b0e1acc', '#00ff00', 'transparent'][t.bg], borderRadius:t.bg === 1 ? '0' : h*.15+'px'});
+  head.textContent = t.head; head.hidden = !t.head;
+  const size = Math.min(w * .9 / (time.textContent.length * .62), h * (t.head ? .5 : .75));
+  time.style.fontSize = size + 'px';
+  time.style.color = t.color;
+  time.style.textShadow = t.glow ? `0 0 .15em ${t.color},0 0 .35em ${t.color}` : 'none';
+  head.style.color = t.bg === 1 ? '#fff' : '#ffc14d';
+  head.style.fontSize = size * .4 + 'px';
+  if (head.scrollWidth > w * .92) head.style.fontSize = size * .4 * w * .92 / head.scrollWidth + 'px';
 }
 setInterval(renderTimer, 200);
 

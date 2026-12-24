@@ -102,47 +102,46 @@ class CounterView(context: Context) : View(context) {
     }
 }
 
-/** लाइव आने तक उलटी गिनती */
+/** लाइव आने तक उलटी गिनती; लिखावट बॉक्स के साइज़ में अपने आप बैठती है */
 class TimerView(context: Context) : View(context) {
     private val prefs = Extras(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
-    private val box = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xCC0B0E1A.toInt() }
-
-    private fun px(): Float {
-        val m = resources.displayMetrics
-        return minOf(m.widthPixels, m.heightPixels) * prefs.timerSize / 100f
-    }
-
-    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
-        val size = px()
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
-        paint.textSize = size
-        var width = paint.measureText(prefs.timerText())
-        val title = prefs.timerHeading
-        val heading = title.isNotEmpty()
-        if (heading) {
-            paint.typeface = Typeface.DEFAULT_BOLD
-            paint.textSize = size * 0.4f
-            width = maxOf(width, paint.measureText(title))
-        }
-        setMeasuredDimension((width + size).toInt(), (size * if (heading) 2.05f else 1.45f).toInt())
-    }
+    private val box = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val digits = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
 
     override fun onDraw(canvas: Canvas) {
-        val size = px()
+        val w = width.toFloat()
+        val h = height.toFloat()
         val title = prefs.timerHeading
-        val heading = title.isNotEmpty()
-        canvas.drawRoundRect(RectF(0f, 0f, width.toFloat(), height.toFloat()), size * 0.35f, size * 0.35f, box)
-        if (heading) {
-            paint.typeface = Typeface.DEFAULT_BOLD
-            paint.textSize = size * 0.4f
-            paint.color = 0xFFFFC14D.toInt()
-            canvas.drawText(title, width / 2f, size * 0.62f, paint)
+        val time = prefs.timerText()
+        if (prefs.timerBack != 2) {
+            box.color = if (prefs.timerBack == 1) Color.GREEN else 0xCC0B0E1A.toInt()
+            // green screen के किनारे सीधे, ताकि साफ़ कटे
+            val round = if (prefs.timerBack == 1) 0f else h * 0.15f
+            canvas.drawRoundRect(RectF(0f, 0f, w, h), round, round, box)
         }
-        paint.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        paint.typeface = digits
+        paint.textSize = 100f
+        var size = minOf(w * 0.9f / paint.measureText(time) * 100f, h * if (title.isEmpty()) 0.75f else 0.5f)
+        paint.clearShadowLayer()
+        var y = h / 2f + size * 0.36f
+        if (title.isNotEmpty()) {
+            paint.typeface = Typeface.DEFAULT_BOLD
+            var small = size * 0.4f
+            paint.textSize = small
+            val wide = paint.measureText(title)
+            if (wide > w * 0.92f) small *= w * 0.92f / wide
+            paint.textSize = small
+            val top = (h - size * 0.8f - small * 1.6f) / 2f
+            paint.color = if (prefs.timerBack == 1) Color.WHITE else 0xFFFFC14D.toInt()
+            canvas.drawText(title, w / 2f, top + small, paint)
+            y = top + small * 1.6f + size * 0.75f
+        }
+        paint.typeface = digits
         paint.textSize = size
-        paint.color = Color.WHITE
-        canvas.drawText(prefs.timerText(), width / 2f, size * if (heading) 1.7f else 1.08f, paint)
+        paint.color = prefs.timerColor
+        if (prefs.timerGlow) paint.setShadowLayer(size * 0.2f, 0f, 0f, prefs.timerColor)
+        canvas.drawText(time, w / 2f, y, paint)
         postInvalidateDelayed(200)
     }
 }
