@@ -352,6 +352,7 @@ class SearchService : Service() {
         place(p)
         lockButton?.text = if (locked()) "🔒" else "🔓"
         grip?.visibility = if (locked()) View.INVISIBLE else View.VISIBLE
+        visible = shown
         if (!shown) focusable(false)
         box.visibility = if (shown) View.VISIBLE else View.GONE
         if (box.parent == null) windows.addView(box, p) else windows.updateViewLayout(box, p)
@@ -402,6 +403,7 @@ class SearchService : Service() {
     }
 
     override fun onDestroy() {
+        visible = false
         ball?.let { runCatching { windows.removeViewImmediate(it) } }
         panel?.let { runCatching { windows.removeViewImmediate(it) } }
         web?.destroy()
@@ -416,6 +418,9 @@ class SearchService : Service() {
         const val STOP = "stop"
         const val TOGGLE = "toggle"
         const val LOCK = "lock"
+        /** menu में ✅ / ⬜ के लिए */
+        @Volatile var visible = false
+            private set
         private const val IDLE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         private const val TYPING_FLAGS = WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or

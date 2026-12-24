@@ -119,6 +119,12 @@ class FloatMenu(private val context: Context, private val prefs: Extras) {
         }
         item("🔢 Subscriber काउंटर", prefs.counterOn) { prefs.set("counterOn", it) }
         item("💬 Comments", prefs.bool("chatOn", false)) { prefs.set("chatOn", it) }
+        item("🔍 Google सर्च", SearchService.visible) {
+            // पहली बार चालू होती है, बाद में सिर्फ़ छुपती / दिखती है, पेज वही रहता है
+            context.startForegroundService(
+                Intent(context, SearchService::class.java).setAction(SearchService.TOGGLE)
+            )
+        }
 
         button("✖ menu बंद करें") { close() }
     }
