@@ -368,7 +368,7 @@ class ExtrasService : Service() {
             val size = (52 * resources.displayMetrics.density).toInt()
             val p = params(size, size)
             view.layoutParams = p
-            drag(view, p, "button", 0.98f, 0.45f) { prefs.set("waiting", !prefs.waiting) }
+            drag(view, p, "button", 0.98f, 0.45f, { prefs.set("waiting", !prefs.waiting) })
             button = view
         }
         // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
