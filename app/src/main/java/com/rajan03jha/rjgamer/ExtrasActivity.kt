@@ -160,9 +160,18 @@ class ExtrasActivity : Activity() {
 
         text("💬 Live comments", 20f)
         toggle("comments फ़ोन की स्क्रीन पर दिखाएँ", "chatOn", false)
+        toggle("बिना API key वाला तरीक़ा (YouTube का chat पेज)", "chatWeb", prefs.chatWeb)
+        button("✂ comments एडिट करें: crop / रंग हटाएँ / font") {
+            if (prefs.chatUrl() == null) toast("पहले नीचे लाइव का लिंक डालें")
+            else {
+                prefs.set("chatWeb", true)
+                startActivity(Intent(this, BrowserActivity::class.java).putExtra("chat", true))
+            }
+        }
         input("आपके लाइव का लिंक", "video", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-        input("YouTube Data API key (काउंटर वाली ही)", "apiKey", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        input("YouTube Data API key (सिर्फ़ पुराने तरीक़े के लिए)", "apiKey", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         text("हर नए लाइव का लिंक यहाँ डालें, फिर ऊपर '▶ चालू करें' दबाएँ। public या unlisted लाइव चाहिए। OBS के 'एक ऐप' तरीक़े में ये सिर्फ़ आपको दिखेंगे; 'पूरी स्क्रीन' शेयर करने पर दर्शकों को भी दिखेंगे।", 13f)
+        text("नीचे की सेटिंग (समय, अक्षर, डिब्बा) सिर्फ़ API key वाले तरीक़े की है।", 13f)
         text("कितने सेकंड में नए comments (कम = ज़्यादा quota; 10 सेकंड पर लगभग 5 घंटे रोज़)", 13f)
         seek(5, 30, "chatEvery", 10)
         text("अक्षर का साइज़", 14f)

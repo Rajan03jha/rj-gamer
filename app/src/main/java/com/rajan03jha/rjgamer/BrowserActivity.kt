@@ -32,21 +32,26 @@ class BrowserActivity : Activity() {
     private lateinit var prefs: Extras
     private lateinit var web: WebView
     private lateinit var column: LinearLayout
+    private var pre = ""
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Extras(this)
+        if (intent.getBooleanExtra("chat", false)) pre = CHAT
+        if (prefs.sourceUrl(pre).isEmpty()) {
+            Toast.makeText(this, "पहले लिंक डालें", Toast.LENGTH_LONG).show()
+        }
         val size = pageSize(this)
 
-        web = sourceWebView(this, prefs)
+        web = sourceWebView(this, prefs, pre)
         // पेज के अंदर scroll करते समय बाहर वाला scroll न चले
         web.setOnTouchListener { v, e ->
             if (e.actionMasked == MotionEvent.ACTION_DOWN) v.parent.requestDisallowInterceptTouchEvent(true)
             false
         }
         val page = FrameLayout(this).apply { addView(web, FrameLayout.LayoutParams(-1, -1)) }
-        val mask = CropMask(this, prefs)
+        val mask = CropMask(this, prefs, pre)
         val stage = FrameLayout(this).apply {
             setBackgroundColor(0xFF444444.toInt())
             addView(page, FrameLayout.LayoutParams(size, size))
@@ -66,23 +71,23 @@ class BrowserActivity : Activity() {
             text(title)
             seek(0, 95, key, fallback) { mask.invalidate() }
         }
-        crop("⬅ बाएँ से काटें", "cropL", 0)
-        crop("➡ दाएँ से काटें", "cropR", 0)
-        crop("⬆ ऊपर से काटें", "cropT", 0)
-        crop("⬇ नीचे से काटें", "cropB", 50)
+        crop("⬅ बाएँ से काटें", "${pre}cropL", 0)
+        crop("➡ दाएँ से काटें", "${pre}cropR", 0)
+        crop("⬆ ऊपर से काटें", "${pre}cropT", 0)
+        crop("⬇ नीचे से काटें", "${pre}cropB", if (pre == CHAT) 0 else 50)
         text("तैरती खिड़की का साइज़")
-        seek(20, 200, "webScale", 60) {}
+        seek(20, 200, "${pre}webScale", 60) {}
         text("🎨 कौन सा रंग हटाना है (एक साथ 4 तक)")
         val chosen = text("")
         fun showKeys() {
-            applyKey(page, prefs)
-            val keys = prefs.keyColors()
+            applyKey(page, prefs, pre)
+            val keys = prefs.keyColors(pre)
             chosen.text = if (keys.isEmpty()) "अभी कोई रंग नहीं हट रहा"
             else "हट रहे रंग: " + keys.joinToString("  ") { String.format("#%06X", it and 0xFFFFFF) }
         }
         fun addKey(color: Int) {
             val rgb = color and 0xFFFFFF
-            prefs.setKeyColors(prefs.keyColors().filter { it != rgb } + rgb)
+            prefs.setKeyColors(prefs.keyColors(pre).filter { it != rgb } + rgb, pre)
             showKeys()
         }
 
@@ -119,7 +124,7 @@ class BrowserActivity : Activity() {
             }
         }
         button("✨ कटे हिस्से का सबसे ज़्यादा वाला रंग हटाएँ") {
-            val c = prefs.crop()
+            val c = prefs.crop(pre)
             val area = Rect(
                 size * c.left / 100, size * c.top / 100,
                 size - size * c.right / 100, size - size * c.bottom / 100,
@@ -139,32 +144,32 @@ class BrowserActivity : Activity() {
             }
         }
         button("↩ सारे रंग वापस लाएँ") {
-            prefs.setKeyColors(emptyList())
+            prefs.setKeyColors(emptyList(), pre)
             showKeys()
         }
         text("मिलते-जुलते रंग कितने हटें")
-        seek(1, 90, "keyStrength", 30) { showKeys() }
+        seek(1, 90, "${pre}keyStrength", 30) { showKeys() }
         text("बचे अक्षरों का रंग (कोई रंग हटाने पर लगता है)")
-        choice(INK_NAMES, "inkColor") { showKeys() }
+        choice(INK_NAMES, "${pre}inkColor") { showKeys() }
         text("अक्षर का style (font)")
-        choice(PAGE_FONT_NAMES, "pageFont") { applyFont(web, prefs) }
+        choice(PAGE_FONT_NAMES, "${pre}pageFont") { applyFont(web, prefs, pre) }
         showKeys()
         button("🔄 पेज दोबारा खोलें") {
-            prefs.set("webScrollX", 0)
-            prefs.set("webScrollY", 0)
-            web.loadUrl(prefs.str("url").trim())
+            prefs.set("${pre}webScrollX", 0)
+            prefs.set("${pre}webScrollY", 0)
+            web.loadUrl(prefs.sourceUrl(pre))
         }
         button("✅ हो गया") { finish() }
 
-        web.loadUrl(prefs.str("url").trim())
+        web.loadUrl(prefs.sourceUrl(pre))
     }
 
     override fun onPause() {
-        prefs.set("webScrollX", web.scrollX)
-        prefs.set("webScrollY", web.scrollY)
+        prefs.set("${pre}webScrollX", web.scrollX)
+        prefs.set("${pre}webScrollY", web.scrollY)
         CookieManager.getInstance().flush()
         // तैरती खिड़की पेज दोबारा खोले
-        prefs.set("webReload", prefs.int("webReload", 0) + 1)
+        prefs.set("${pre}webReload", prefs.int("${pre}webReload", 0) + 1)
         super.onPause()
     }
 
@@ -227,12 +232,12 @@ class BrowserActivity : Activity() {
 }
 
 /** कटने वाला हिस्सा धुंधला दिखाता है; touch नीचे पेज को जाता है */
-private class CropMask(context: Context, private val prefs: Extras) : View(context) {
+private class CropMask(context: Context, private val prefs: Extras, private val pre: String) : View(context) {
     private val shade = Paint().apply { color = 0xB0000000.toInt() }
     private val border = Paint().apply { color = Color.YELLOW; style = Paint.Style.STROKE; strokeWidth = 4f }
 
     override fun onDraw(canvas: Canvas) {
-        val c = prefs.crop()
+        val c = prefs.crop(pre)
         val w = width.toFloat()
         val h = height.toFloat()
         val l = w * c.left / 100

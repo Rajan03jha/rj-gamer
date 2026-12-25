@@ -21,28 +21,44 @@ fun pageSize(context: Context): Int {
 /** चारों तरफ़ से कटाई (प्रतिशत)। कम से कम 5% हिस्सा हमेशा बचता है। */
 class Crop(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
-fun Extras.crop(): Crop {
-    val left = int("cropL", 0).coerceIn(0, 95)
-    val top = int("cropT", 0).coerceIn(0, 95)
+const val CHAT = "cc_"
+
+/** बिना API वाला comments पेज; API key न हो तो यही चलता है */
+val Extras.chatWeb get() = bool("chatWeb", str("apiKey").isBlank())
+
+/** YouTube का अपना popout chat पेज; लिंक सही न हो तो null */
+fun Extras.chatUrl(): String? =
+    LiveChat.videoId(str("video"))?.let { "https://www.youtube.com/live_chat?is_popout=1&v=$it" }
+
+fun Extras.sourceUrl(pre: String) = if (pre == CHAT) chatUrl().orEmpty() else str("url").trim()
+
+fun Extras.crop(pre: String = ""): Crop {
+    val left = int("${pre}cropL", 0).coerceIn(0, 95)
+    val top = int("${pre}cropT", 0).coerceIn(0, 95)
     return Crop(
         left, top,
-        int("cropR", 0).coerceIn(0, 95 - left),
-        int("cropB", 50).coerceIn(0, 95 - top),
+        int("${pre}cropR", 0).coerceIn(0, 95 - left),
+        int("${pre}cropB", if (pre == CHAT) 0 else 50).coerceIn(0, 95 - top),
     )
 }
 
 @SuppressLint("SetJavaScriptEnabled")
-fun sourceWebView(context: Context, prefs: Extras) = WebView(context).apply {
+fun sourceWebView(context: Context, prefs: Extras, pre: String = "") = WebView(context).apply {
     settings.javaScriptEnabled = true
     settings.domStorageEnabled = true
     settings.mediaPlaybackRequiresUserGesture = false
     settings.allowFileAccess = false
     settings.allowContentAccess = false
     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+    if (pre == CHAT) {
+        // popout chat कंप्यूटर वाले पेज पर ही खुलता है, जैसा OBS में
+        settings.userAgentString =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36"
+    }
     webViewClient = object : WebViewClient() {
         override fun onPageFinished(view: WebView, url: String) {
-            applyFont(view, prefs)
-            view.postDelayed({ view.scrollTo(prefs.int("webScrollX", 0), prefs.int("webScrollY", 0)) }, 800)
+            applyFont(view, prefs, pre)
+            view.postDelayed({ view.scrollTo(prefs.int("${pre}webScrollX", 0), prefs.int("${pre}webScrollY", 0)) }, 800)
         }
     }
     setBackgroundColor(Color.TRANSPARENT)
@@ -52,13 +68,13 @@ fun sourceWebView(context: Context, prefs: Extras) = WebView(context).apply {
 const val MAX_KEYS = 4
 
 /** हटाने वाले रंग (RGB)। पुराना "सफ़ेद हटाएँ" switch चालू था तो सफ़ेद। */
-fun Extras.keyColors(): List<Int> {
-    val saved = str("keyColors", if (bool("removeWhite", false)) "FFFFFF" else "")
+fun Extras.keyColors(pre: String = ""): List<Int> {
+    val saved = str("${pre}keyColors", if (pre.isEmpty() && bool("removeWhite", false)) "FFFFFF" else "")
     return saved.split(',').mapNotNull { it.toIntOrNull(16) }.take(MAX_KEYS)
 }
 
-fun Extras.setKeyColors(colors: List<Int>) =
-    set("keyColors", colors.takeLast(MAX_KEYS).joinToString(",") { String.format("%06X", it and 0xFFFFFF) })
+fun Extras.setKeyColors(colors: List<Int>, pre: String = "") =
+    set("${pre}keyColors", colors.takeLast(MAX_KEYS).joinToString(",") { String.format("%06X", it and 0xFFFFFF) })
 
 /** चुने हुए रंग के पास वाले pixel पारदर्शी; चाहें तो बचे अक्षर नए रंग में */
 private const val KEY_SHADER = """
@@ -82,8 +98,8 @@ half4 main(float2 p) {
 }
 """
 
-fun applyKey(view: View, prefs: Extras) {
-    val colors = prefs.keyColors()
+fun applyKey(view: View, prefs: Extras, pre: String = "") {
+    val colors = prefs.keyColors(pre)
     if (colors.isEmpty()) {
         view.setRenderEffect(null)
         return
@@ -95,11 +111,11 @@ fun applyKey(view: View, prefs: Extras) {
         if (c == null) shader.setFloatUniform("k$i", 10f, 10f, 10f)
         else shader.setFloatUniform("k$i", Color.red(c) / 255f, Color.green(c) / 255f, Color.blue(c) / 255f)
     }
-    val ink = INK_COLORS[prefs.int("inkColor", 0).coerceIn(0, INK_COLORS.lastIndex)]
+    val ink = INK_COLORS[prefs.int("${pre}inkColor", 0).coerceIn(0, INK_COLORS.lastIndex)]
     val color = ink ?: Color.BLACK
     shader.setFloatUniform("ink", Color.red(color) / 255f, Color.green(color) / 255f, Color.blue(color) / 255f)
     shader.setFloatUniform("useInk", if (ink == null) 0f else 1f)
-    shader.setFloatUniform("tolerance", prefs.int("keyStrength", 30) / 100f)
+    shader.setFloatUniform("tolerance", prefs.int("${pre}keyStrength", 30) / 100f)
     view.setRenderEffect(RenderEffect.createRuntimeShaderEffect(shader, "content"))
 }
 
@@ -114,8 +130,8 @@ val PAGE_FONT_NAMES = listOf("असली font", "मोटा", "Serif", "Digi
 private val PAGE_FONTS = listOf("", "sans-serif-black", "serif", "monospace", "sans-serif-condensed", "cursive", "casual")
 
 /** पेज की लिखावट का font बदलें (तस्वीर में बने अंक नहीं बदलते) */
-fun applyFont(web: WebView, prefs: Extras) {
-    val font = PAGE_FONTS[prefs.int("pageFont", 0).coerceIn(0, PAGE_FONTS.lastIndex)]
+fun applyFont(web: WebView, prefs: Extras, pre: String = "") {
+    val font = PAGE_FONTS[prefs.int("${pre}pageFont", 0).coerceIn(0, PAGE_FONTS.lastIndex)]
     val css = if (font.isEmpty()) "" else "*{font-family:$font !important;font-weight:900 !important}"
     web.evaluateJavascript(
         "(function(){var s=document.getElementById('rj-font');" +
@@ -126,8 +142,8 @@ fun applyFont(web: WebView, prefs: Extras) {
 }
 
 /** तैरती खिड़की: पेज का सिर्फ़ चुना हुआ हिस्सा। touch खिड़की को खिसकाने के लिए है, पेज को नहीं जाता। */
-class CroppedSource(context: Context, private val prefs: Extras) : FrameLayout(context) {
-    val web = sourceWebView(context, prefs)
+class CroppedSource(context: Context, private val prefs: Extras, private val pre: String = "") : FrameLayout(context) {
+    val web = sourceWebView(context, prefs, pre)
     private val page = FrameLayout(context).apply { addView(web, LayoutParams(-1, -1)) }
 
     init {
@@ -139,8 +155,8 @@ class CroppedSource(context: Context, private val prefs: Extras) : FrameLayout(c
     /** सेटिंग लगाता है और खिड़की की चौड़ाई, ऊँचाई लौटाता है */
     fun update(): Pair<Int, Int> {
         val size = pageSize(context)
-        val crop = prefs.crop()
-        val scale = prefs.int("webScale", 60) / 100f
+        val crop = prefs.crop(pre)
+        val scale = prefs.int("${pre}webScale", 60) / 100f
         page.layoutParams = LayoutParams(size, size)
         page.pivotX = 0f
         page.pivotY = 0f
@@ -148,7 +164,7 @@ class CroppedSource(context: Context, private val prefs: Extras) : FrameLayout(c
         page.scaleY = scale
         page.translationX = -size * crop.left / 100f * scale
         page.translationY = -size * crop.top / 100f * scale
-        applyKey(page, prefs)
+        applyKey(page, prefs, pre)
         val width = (size * (100 - crop.left - crop.right) / 100f * scale).toInt()
         val height = (size * (100 - crop.top - crop.bottom) / 100f * scale).toInt()
         return maxOf(1, width) to maxOf(1, height)

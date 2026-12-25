@@ -54,6 +54,8 @@ class ExtrasService : Service() {
     private lateinit var menu: FloatMenu
     private var fetching = false
     private var chat: ScrollView? = null
+    private var webChat: CroppedSource? = null
+    private var chatLoaded = ""
     private val chatLines = ArrayDeque<ChatLine>()
     private var chatId = ""
     private var chatPage = ""
@@ -64,7 +66,7 @@ class ExtrasService : Service() {
     private val pollChat = object : Runnable {
         override fun run() {
             main.removeCallbacks(this)
-            if (!running || !prefs.bool("chatOn", false)) return
+            if (!running || !prefs.bool("chatOn", false) || prefs.chatWeb) return
             val round = chatRound
             val key = prefs.str("apiKey")
             val video = LiveChat.videoId(prefs.str("video"))
@@ -111,6 +113,44 @@ class ExtrasService : Service() {
         }
     }
 
+    /** बिना API key: YouTube का chat पेज, crop / रंग हटाने के साथ */
+    private fun showWebChat() {
+        val url = prefs.chatUrl()
+        if (url == null) {
+            status = "💬 comments के लिए लाइव का लिंक भरें"
+            return removeWebChat()
+        }
+        val view = webChat ?: CroppedSource(this, prefs, CHAT).also {
+            val p = params(1, 1)
+            drag(it, p, "chat", 0.02f, 0.6f, null, "chatLocked")
+            it.layoutParams = p
+            chatLoaded = ""
+            webChat = it
+        }
+        val load = "$url ${prefs.int("cc_webReload", 0)}"
+        if (chatLoaded != load) {
+            chatLoaded = load
+            view.web.loadUrl(url)
+        }
+        val (width, height) = view.update()
+        val p = view.layoutParams as WindowManager.LayoutParams
+        p.width = width
+        p.height = height
+        val locked = prefs.bool("chatLocked", false)
+        p.flags = if (locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
+        p.alpha = if (locked) 0.8f else 1f
+        place(p, "chat", 0.02f, 0.6f)
+        if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
+    }
+
+    private fun removeWebChat() {
+        webChat?.let {
+            runCatching { windows.removeViewImmediate(it) }
+            it.web.destroy()
+        }
+        webChat = null
+    }
+
     private fun note(value: String) {
         chatNote = value
         showChat()
@@ -129,9 +169,12 @@ class ExtrasService : Service() {
 
     /** comments सिर्फ़ इस फ़ोन पर; OBS वाली स्क्रीन पर नहीं भेजे जाते */
     private fun showChat() {
-        if (!running || !prefs.bool("chatOn", false)) {
+        val on = running && prefs.bool("chatOn", false)
+        if (!on || !prefs.chatWeb) removeWebChat()
+        if (!on || prefs.chatWeb) {
             chat?.let { runCatching { windows.removeViewImmediate(it) } }
             chat = null
+            if (on) showWebChat()
             return
         }
         var view = chat
@@ -199,7 +242,7 @@ class ExtrasService : Service() {
             main.removeCallbacks(poll)
             main.post(poll)
         }
-        if (key == "video" || key == "apiKey" || key == "chatOn") restartChat(1500)
+        if (key == "video" || key == "apiKey" || key == "chatOn" || key == "chatWeb") restartChat(1500)
         val moving = key?.startsWith("counterX") == true || key?.startsWith("button") == true ||
             key?.startsWith("timerX") == true || key?.startsWith("timerY") == true ||
             key?.startsWith("chatX") == true || key?.startsWith("chatY") == true
@@ -392,6 +435,15 @@ class ExtrasService : Service() {
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
     }
 
+    private fun editChat() {
+        // एडिट बिना API वाले chat का होता है
+        prefs.set("chatWeb", true)
+        prefs.set("chatOn", true)
+        startActivity(
+            Intent(this, BrowserActivity::class.java).putExtra("chat", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
     /** गोल बटन वाले menu में टाइमर और ब्राउज़र के बटन */
     private fun shortcuts(): List<Pair<String, () -> Unit>> = buildList {
         // समय निकल चुका हो तो नया समय चुनना होगा
@@ -408,6 +460,7 @@ class ExtrasService : Service() {
             })
         }
         add("🕘 समय और स्टाइल बदलें" to { openSettings() })
+        add("💬 comments एडिट करें (crop / रंग)" to { editChat() })
         add("🌐 ब्राउज़र ${if (browser == null) "खोलें" else "बंद करें"}" to {
             if (browser == null) openBrowser() else closeBrowser()
         })
