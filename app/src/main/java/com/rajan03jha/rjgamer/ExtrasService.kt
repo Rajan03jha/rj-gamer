@@ -380,14 +380,14 @@ class ExtrasService : Service() {
             drag(view, p, "button", 0.98f, 0.45f, { menu.toggle() })
             button = view
         }
-        // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
-        view.visibility = if (cover != null) View.GONE else View.VISIBLE
         view.text = if (prefs.waiting) "▶" else "☰"
         view.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (prefs.waiting) 0xEE1F9D55.toInt() else 0xCCFF7A18.toInt())
         }
         val p = view.layoutParams as WindowManager.LayoutParams
+        // पूरी स्क्रीन शेयर में बटन भी लाइव पर जाता है, इसलिए वेटिंग के समय हल्का
+        p.alpha = if (prefs.waiting) 0.35f else 1f
         place(p, "button", 0.98f, 0.45f)
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
     }
@@ -548,28 +548,77 @@ class ExtrasService : Service() {
             cover = null
             return
         }
-        val view = cover ?: FrameLayout(this).apply {
-            addView(WaitView(context))
-            addView(
-                Button(context).apply {
-                    text = "▶ LIVE पर वापस"
-                    textSize = 20f
-                    isAllCaps = false
-                    setOnClickListener { prefs.set("waiting", false) }
-                },
-                FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                    bottomMargin = screen().height() / 10
-                },
-            )
-        }
-        val p = params(screen().width(), screen().height())
+        var view = cover
+        val p = view?.layoutParams as? WindowManager.LayoutParams ?: params(1, 1)
+        p.width = screen().width() * prefs.int("waitW", 100).coerceIn(20, 100) / 100
+        p.height = screen().height() * prefs.int("waitH", 45).coerceIn(10, 100) / 100
         p.format = PixelFormat.OPAQUE
+        if (view == null) {
+            val frame = FrameLayout(this)
+            frame.addView(WaitView(this))
+            // कोना खींचकर साइज़; लॉक होने पर छुपा रहता है ताकि लाइव में न दिखे
+            val handle = TextView(this).apply {
+                text = "◢"
+                textSize = 24f
+                setTextColor(0x99FFFFFF.toInt())
+                setPadding(24, 24, 8, 0)
+            }
+            frame.addView(handle, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
+            // menu बटन बंद हो तो वापसी का रास्ता डिब्बे में ही रहे
+            if (!prefs.bool("floatButton", true)) {
+                frame.addView(
+                    Button(this).apply {
+                        text = "▶ LIVE"
+                        setOnClickListener { prefs.set("waiting", false) }
+                    },
+                    FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END),
+                )
+            }
+            resizeCover(handle, frame, p)
+            drag(frame, p, "wait", 0.5f, 0.15f, null)
+            frame.layoutParams = p
+            view = frame
+        }
+        (view as FrameLayout).getChildAt(1).visibility = if (prefs.bool("locked", false)) View.GONE else View.VISIBLE
+        place(p, "wait", 0.5f, 0.15f)
         if (view.parent == null) {
             windows.addView(view, p)
             cover = view
+            removeButton() // गोल बटन डिब्बे के ऊपर दोबारा लगे
         } else {
             windows.updateViewLayout(view, p)
-            (view as FrameLayout).getChildAt(0).invalidate()
+            view.getChildAt(0).invalidate()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun resizeCover(handle: View, window: View, p: WindowManager.LayoutParams) {
+        var width = 0
+        var height = 0
+        var touchX = 0f
+        var touchY = 0f
+        handle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    width = p.width; height = p.height; touchX = e.rawX; touchY = e.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    p.width = (width + (e.rawX - touchX).toInt()).coerceIn(screen().width() / 5, screen().width())
+                    p.height = (height + (e.rawY - touchY).toInt()).coerceIn(screen().height() / 10, screen().height())
+                    windows.updateViewLayout(window, p)
+                }
+                MotionEvent.ACTION_UP -> {
+                    val key = orientationKey()
+                    val maxX = (screen().width() - p.width).coerceAtLeast(0)
+                    val maxY = (screen().height() - p.height).coerceAtLeast(0)
+                    // ऊपर-बायाँ कोना अपनी जगह रहे
+                    prefs.set("waitX$key", if (maxX == 0) 0f else (p.x.toFloat() / maxX).coerceIn(0f, 1f))
+                    prefs.set("waitY$key", if (maxY == 0) 0f else (p.y.toFloat() / maxY).coerceIn(0f, 1f))
+                    prefs.set("waitW", p.width * 100 / screen().width())
+                    prefs.set("waitH", p.height * 100 / screen().height())
+                }
+            }
+            true
         }
     }
 

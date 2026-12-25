@@ -182,6 +182,10 @@ class ExtrasActivity : Activity() {
         text("⏸ वेटिंग स्क्रीन", 20f)
         toggle("वेटिंग के समय माइक और आवाज़ बंद (सिर्फ़ OBS लाइव)", "muteOnWait", true)
         text("⚠️ फ़ोन से YouTube लाइव करते समय यह ऐप YouTube का माइक बंद नहीं कर सकता। कॉल से पहले YouTube में माइक खुद बंद करें।", 13f)
+        text("फ़ोन पर ढकने वाले डिब्बे की चौड़ाई", 14f)
+        seek(20, 100, "waitW", 100)
+        text("डिब्बे की ऊँचाई (स्क्रीन पर उँगली से खिसकाएँ, ◢ कोने से भी साइज़ बदलें)", 14f)
+        seek(10, 100, "waitH", 45)
         text("टेम्पलेट", 14f)
         val editors = WAIT_TEMPLATES.indices.map { box() }
         fun showTemplate(i: Int) = editors.forEachIndexed { n, b -> b.visibility = if (n == i) View.VISIBLE else View.GONE }
