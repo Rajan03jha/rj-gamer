@@ -5,12 +5,14 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.TextView
 
 /** पेज इतने ही चौकोर आकार में खुलता है, ताकि सेटिंग और तैरती खिड़की में crop एक जैसा बैठे */
 fun pageSize(context: Context): Int {
@@ -146,14 +148,50 @@ class CroppedSource(context: Context, private val prefs: Extras, private val pre
     val web = sourceWebView(context, prefs, pre)
     private val page = FrameLayout(context).apply { addView(web, LayoutParams(-1, -1)) }
 
-    init {
-        addView(page)
+    /** कोना खींचकर साइज़; लॉक होने पर छुपा रहता है */
+    private val handle = TextView(context).apply {
+        text = "◢"
+        textSize = 20f
+        setTextColor(0xFFFF7A18.toInt())
+        setShadowLayer(6f, 0f, 0f, Color.BLACK)
+        setPadding(20, 20, 4, 0)
     }
 
-    override fun onInterceptTouchEvent(event: MotionEvent) = true
+    init {
+        addView(page)
+        addView(handle, LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END))
+        resizeByHand()
+    }
+
+    /** कोने वाली जगह का touch साइज़ के लिए, बाकी खिसकाने के लिए */
+    override fun onInterceptTouchEvent(event: MotionEvent) =
+        !(handle.visibility == View.VISIBLE && event.x >= handle.left && event.y >= handle.top)
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun resizeByHand() {
+        var startX = 0f
+        var startScale = 0
+        var startWidth = 1
+        handle.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.rawX
+                    startScale = prefs.int("${pre}webScale", 60)
+                    startWidth = maxOf(1, width)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val scale = (startScale * (startWidth + e.rawX - startX) / startWidth).toInt().coerceIn(20, 200)
+                    if (scale != prefs.int("${pre}webScale", 60)) prefs.set("${pre}webScale", scale)
+                }
+            }
+            true
+        }
+    }
 
     /** सेटिंग लगाता है और खिड़की की चौड़ाई, ऊँचाई लौटाता है */
     fun update(): Pair<Int, Int> {
+        val lock = if (pre == CHAT) "chatLocked" else "locked"
+        handle.visibility = if (prefs.bool(lock, false)) View.GONE else View.VISIBLE
         val size = pageSize(context)
         val crop = prefs.crop(pre)
         val scale = prefs.int("${pre}webScale", 60) / 100f

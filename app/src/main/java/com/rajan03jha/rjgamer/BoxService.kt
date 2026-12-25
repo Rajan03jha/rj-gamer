@@ -102,6 +102,32 @@ class BoxService : Service() {
         textSize = size
     }
 
+    /** कोना खींचकर QR / फ़ोटो का साइज़; लॉक होने पर छुपा रहता है */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun resizeHandle() = TextView(this).apply {
+        text = "◢"
+        textSize = 20f
+        setTextColor(0xFFFF7A18.toInt())
+        setPadding(24, 8, 0, 0)
+        var startX = 0f
+        var start = 0
+        setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = e.rawX
+                    start = prefs.getInt("width", 40)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val screen = windows.maximumWindowMetrics.bounds
+                    val short = minOf(screen.width(), screen.height())
+                    val width = (start + (e.rawX - startX) * 100 / short).toInt().coerceIn(20, 100)
+                    if (width != prefs.getInt("width", 40)) prefs.edit().putInt("width", width).apply()
+                }
+            }
+            true
+        }
+    }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun refresh() {
         if (!started) return
@@ -113,6 +139,7 @@ class BoxService : Service() {
             addView(label(16f), LinearLayout.LayoutParams(-1, -2))
             addView(ImageView(context).apply { adjustViewBounds = true }, LinearLayout.LayoutParams(-1, -2))
             addView(label(14f), LinearLayout.LayoutParams(-1, -2))
+            addView(resizeHandle(), LinearLayout.LayoutParams(-2, -2).apply { gravity = Gravity.END })
             box = this
             imageVersion = -1L
         }
@@ -124,6 +151,7 @@ class BoxService : Service() {
             image.setImageBitmap(if (version == 0L) null else BitmapFactory.decodeFile(boxImage(this).path))
         }
         image.visibility = if (version == 0L) View.GONE else View.VISIBLE
+        view.getChildAt(3).visibility = if (locked()) View.GONE else View.VISIBLE
         val background = prefs.getInt("background", 0)
         val color = if (background == 0) Color.BLACK else Color.WHITE
         for ((view2, key, fallback) in listOf(Triple(top, "top", "SUPPORT • SCAN करें"), Triple(bottom, "bottom", ""))) {
