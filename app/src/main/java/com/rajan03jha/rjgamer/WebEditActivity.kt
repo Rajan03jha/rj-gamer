@@ -129,7 +129,12 @@ class WebEditActivity : Activity() {
     }
 
     /** सेटिंग तुरंत सेव होती है, तैरता डिब्बा भी साथ बदलता है */
-    private fun set(name: String, value: Any) {
+    private fun set(name: String, value: Int) {
+        prefs.set("${look.id}$name", value)
+        render()
+    }
+
+    private fun set(name: String, value: Boolean) {
         prefs.set("${look.id}$name", value)
         render()
     }
