@@ -26,8 +26,6 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -41,7 +39,7 @@ class ExtrasService : Service() {
     private lateinit var windows: WindowManager
     private var counter: View? = null
     private var counterSource = -1
-    private var loadedUrl = ""
+    private var webChat: WebSourceView? = null
     private var button: TextView? = null
     private var cover: View? = null
     private var fetching = false
@@ -193,7 +191,8 @@ class ExtrasService : Service() {
         }
         if (key == "video" || key == "apiKey" || key == "chatOn") restartChat(1500)
         val moving = key?.startsWith("counterX") == true || key?.startsWith("button") == true ||
-            key?.startsWith("chatX") == true || key?.startsWith("chatY") == true
+            key?.startsWith("chatX") == true || key?.startsWith("chatY") == true ||
+            key?.startsWith("webchatX") == true || key?.startsWith("webchatY") == true
         if (!moving) refresh()
     }
 
@@ -278,7 +277,7 @@ class ExtrasService : Service() {
             .setOnlyAlertOnce(true)
             .addAction(action(if (prefs.waiting) "▶ LIVE पर वापस" else "⏸ वेटिंग", WAIT, 31))
             .apply {
-                if (prefs.bool("chatOn", false)) {
+                if (prefs.bool("chatOn", false) || prefs.bool("chatWebOn", false)) {
                     val label = if (prefs.bool("chatLocked", false)) "🔓 comments" else "🔒 comments"
                     addAction(action(label, CHAT_LOCK, 33))
                 }
@@ -302,47 +301,34 @@ class ExtrasService : Service() {
         if (!running) return
         showCounter()
         showChat()
+        showWebChat()
         // OBS वाले लाइव में फ़ोन ढकना ज़रूरी नहीं: वेटिंग स्क्रीन OBS पर दिखती है और फ़ोन खाली रहता है
         showCover(prefs.waiting && !StreamService.running)
         showButton()
         getSystemService(NotificationManager::class.java).notify(4, notification())
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     private fun showCounter() {
         val source = prefs.source
-        val url = prefs.str("url").trim()
         val browser = source == SOURCE_BROWSER
-        if (!prefs.counterOn || (browser && !url.startsWith("https://"))) return removeCounter()
+        val look = WebLook(prefs, WEB_COUNTER)
+        if (!prefs.counterOn || (browser && !look.url.startsWith("https://"))) return removeCounter()
         if (counter != null && (counterSource == SOURCE_BROWSER) != browser) removeCounter()
         counterSource = source
 
         var view = counter
         if (view == null) {
-            view = if (browser) WebView(this).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.allowFileAccess = false
-                settings.allowContentAccess = false
-                webViewClient = WebViewClient()
-                setBackgroundColor(Color.TRANSPARENT)
-                loadedUrl = ""
-            } else CounterView(this)
+            view = if (browser) WebSourceView(this) else CounterView(this)
             val p = params(1, 1)
             drag(view, p, "counter", 0.5f, 0.12f, null)
             view.layoutParams = p
             counter = view
         }
         val p = view.layoutParams as WindowManager.LayoutParams
-        val short = minOf(screen().width(), screen().height())
-        if (view is WebView) {
-            if (loadedUrl != url) {
-                loadedUrl = url
-                view.loadUrl(url)
-            }
-            p.width = short * prefs.int("webWidth", 60) / 100
-            p.height = short * prefs.int("webHeight", 30) / 100
+        if (view is WebSourceView) {
+            val (width, height) = view.show(look, shortSide(), look.zoom / 100f)
+            p.width = width
+            p.height = height
         } else if (view is CounterView) {
             view.update()
             view.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
@@ -355,6 +341,39 @@ class ExtrasService : Service() {
         place(p, "counter", 0.5f, 0.12f)
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
     }
+
+    /** browser source लिंक वाले comments */
+    private fun showWebChat() {
+        val look = WebLook(prefs, WEB_CHAT)
+        if (!running || !prefs.bool("chatWebOn", false) || !look.url.startsWith("https://")) return removeWebChat()
+        var view = webChat
+        if (view == null) {
+            view = WebSourceView(this)
+            val p = params(1, 1)
+            view.layoutParams = p
+            drag(view, p, "webchat", 0.98f, 0.6f, null, "chatLocked")
+            webChat = view
+        }
+        val p = view.layoutParams as WindowManager.LayoutParams
+        val (width, height) = view.show(look, shortSide(), look.zoom / 100f)
+        p.width = width
+        p.height = height
+        val locked = prefs.bool("chatLocked", false)
+        p.flags = if (locked) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
+        p.alpha = if (locked) 0.8f else 1f
+        place(p, "webchat", 0.98f, 0.6f)
+        if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
+    }
+
+    private fun removeWebChat() {
+        webChat?.let {
+            runCatching { windows.removeViewImmediate(it) }
+            it.destroy()
+        }
+        webChat = null
+    }
+
+    private fun shortSide() = minOf(screen().width(), screen().height())
 
     private fun showButton() {
         if (!prefs.bool("floatButton", true)) return removeButton()
@@ -465,7 +484,7 @@ class ExtrasService : Service() {
     private fun removeCounter() {
         counter?.let {
             runCatching { windows.removeViewImmediate(it) }
-            (it as? WebView)?.destroy()
+            (it as? WebSourceView)?.destroy()
         }
         counter = null
     }
@@ -490,6 +509,7 @@ class ExtrasService : Service() {
         main.removeCallbacksAndMessages(null)
         if (was) prefs.store.unregisterOnSharedPreferenceChangeListener(listener)
         removeCounter()
+        removeWebChat()
         removeButton()
         showChat()
         showCover(false)

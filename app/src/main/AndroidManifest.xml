@@ -62,6 +62,9 @@
         <activity
             android:name=".ExtrasActivity"
             android:exported="false" />
+        <activity
+            android:name=".WebEditActivity"
+            android:exported="false" />
         <service
             android:name=".ExtrasService"
             android:exported="false"

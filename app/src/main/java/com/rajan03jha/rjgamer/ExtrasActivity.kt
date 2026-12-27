@@ -98,11 +98,8 @@ class ExtrasActivity : Activity() {
         }
         into(browser) {
             input("Browser source लिंक (https://…)", "url", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
-            text("किसी भी subscriber widget का लिंक। उसका रंग और डिज़ाइन उसी वेबसाइट पर बदलें। OBS वाले लाइव में यह लिंक सीधे OBS में Browser source बनाकर जोड़ें।", 13f)
-            text("चौड़ाई", 14f)
-            seek(20, 100, "webWidth", 60)
-            text("ऊँचाई", 14f)
-            seek(10, 100, "webHeight", 30)
+            text("किसी भी subscriber widget का लिंक। नीचे वाले बटन से हिस्सा काटें, पीछे का रंग हटाएँ और स्टाइल दें। OBS वाले लाइव में यह लिंक सीधे OBS में Browser source बनाकर जोड़ें।", 13f)
+            button("✏️ एडिट करें: क्रॉप, क्रोमा की, स्टाइल") { edit(WEB_COUNTER) }
         }
         into(manual) {
             input("Subscriber की संख्या", "manual", InputType.TYPE_CLASS_NUMBER)
@@ -144,6 +141,12 @@ class ExtrasActivity : Activity() {
         text("काले डिब्बे का गहरापन", 14f)
         seek(0, 90, "chatDark", 60)
 
+        text("💬 Comments: browser source लिंक", 20f)
+        toggle("लिंक वाले comments स्क्रीन पर दिखाएँ", "chatWebOn", false)
+        input("Comment widget या YouTube लाइव का लिंक (https://…)", "chatUrl", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        button("✏️ एडिट करें: क्रॉप, क्रोमा की, स्टाइल") { edit(WEB_CHAT) }
+        text("लिंक डालकर ऊपर '▶ चालू करें' दबाएँ। ऊपर वाला 🔒 comments लॉक इस पर भी लगता है।", 13f)
+
         text("⏸ वेटिंग स्क्रीन", 20f)
         toggle("वेटिंग के समय माइक और आवाज़ बंद (सिर्फ़ OBS लाइव)", "muteOnWait", true)
         text("⚠️ फ़ोन से YouTube लाइव करते समय यह ऐप YouTube का माइक बंद नहीं कर सकता। कॉल से पहले YouTube में माइक खुद बंद करें।", 13f)
@@ -177,6 +180,9 @@ class ExtrasActivity : Activity() {
         ticker.removeCallbacks(tick)
         super.onPause()
     }
+
+    private fun edit(source: String) =
+        startActivity(Intent(this, WebEditActivity::class.java).putExtra(WebEditActivity.SOURCE, source))
 
     private fun launch(action: String) {
         if (!Settings.canDrawOverlays(this)) {
