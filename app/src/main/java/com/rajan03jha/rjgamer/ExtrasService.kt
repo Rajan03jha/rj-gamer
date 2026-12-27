@@ -23,6 +23,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
@@ -312,13 +313,15 @@ class ExtrasService : Service() {
         val source = prefs.source
         val browser = source == SOURCE_BROWSER
         val look = WebLook(prefs, WEB_COUNTER)
-        if (!prefs.counterOn || (browser && !look.url.startsWith("https://"))) return removeCounter()
+        if (!prefs.counterOn || (browser && (!look.url.startsWith("https://") || WebPage.editing == WEB_COUNTER))) {
+            return removeCounter()
+        }
         if (counter != null && (counterSource == SOURCE_BROWSER) != browser) removeCounter()
         counterSource = source
 
         var view = counter
         if (view == null) {
-            view = if (browser) WebSourceView(this) else CounterView(this)
+            view = if (browser) WebSourceView(this, WEB_COUNTER) else CounterView(this)
             val p = params(1, 1)
             drag(view, p, "counter", 0.5f, 0.12f, null)
             view.layoutParams = p
@@ -345,10 +348,12 @@ class ExtrasService : Service() {
     /** browser source लिंक वाले comments */
     private fun showWebChat() {
         val look = WebLook(prefs, WEB_CHAT)
-        if (!running || !prefs.bool("chatWebOn", false) || !look.url.startsWith("https://")) return removeWebChat()
+        if (!running || !prefs.bool("chatWebOn", false) || !look.url.startsWith("https://") ||
+            WebPage.editing == WEB_CHAT
+        ) return removeWebChat()
         var view = webChat
         if (view == null) {
-            view = WebSourceView(this)
+            view = WebSourceView(this, WEB_CHAT)
             val p = params(1, 1)
             view.layoutParams = p
             drag(view, p, "webchat", 0.98f, 0.6f, null, "chatLocked")
@@ -368,7 +373,7 @@ class ExtrasService : Service() {
     private fun removeWebChat() {
         webChat?.let {
             runCatching { windows.removeViewImmediate(it) }
-            it.destroy()
+            it.release()
         }
         webChat = null
     }
@@ -451,7 +456,33 @@ class ExtrasService : Service() {
         var touchX = 0f
         var touchY = 0f
         var moved = false
+        var pinched = false
+        val zoomKey = when (name) {
+            "counter" -> "${WEB_COUNTER}Zoom"
+            "webchat" -> "${WEB_CHAT}Zoom"
+            else -> null
+        }
+        var zoom = 100f
+        val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                zoom = prefs.int(zoomKey!!, 100).toFloat()
+                return true
+            }
+
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                zoom = (zoom * detector.scaleFactor).coerceIn(30f, 300f)
+                prefs.set(zoomKey!!, zoom.toInt())
+                return true
+            }
+        })
         view.setOnTouchListener { v, e ->
+            if (v is WebSourceView && zoomKey != null && !prefs.bool(lockKey, false)) {
+                pinch.onTouchEvent(e)
+                if (e.actionMasked == MotionEvent.ACTION_DOWN) pinched = false
+                if (e.pointerCount > 1) pinched = true
+                // ज़ूम के बाद उंगली उठाने तक डिब्बा न खिसके
+                if (pinched) return@setOnTouchListener true
+            }
             val maxX = (screen().width() - p.width).coerceAtLeast(0)
             val maxY = (screen().height() - p.height).coerceAtLeast(0)
             when (e.actionMasked) {
@@ -484,7 +515,7 @@ class ExtrasService : Service() {
     private fun removeCounter() {
         counter?.let {
             runCatching { windows.removeViewImmediate(it) }
-            (it as? WebSourceView)?.destroy()
+            (it as? WebSourceView)?.release()
         }
         counter = null
     }

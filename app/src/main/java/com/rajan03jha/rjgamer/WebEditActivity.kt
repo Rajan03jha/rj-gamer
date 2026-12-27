@@ -30,14 +30,15 @@ class WebEditActivity : Activity() {
     private lateinit var look: WebLook
     private lateinit var column: LinearLayout
     private lateinit var page: WebSourceView
-    private lateinit var result: WebSourceView
     private lateinit var pageHolder: FrameLayout
-    private lateinit var resultHolder: FrameLayout
     private lateinit var crop: CropBox
     private lateinit var keySwitch: Switch
     private lateinit var keySwatch: TextView
     private val main = Handler(Looper.getMainLooper())
     private var picking = false
+    private var mode = CROP
+    private lateinit var modes: List<Button>
+    private var ready = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -57,39 +58,28 @@ class WebEditActivity : Activity() {
             return
         }
 
-        text("✂️ पेज: हिस्सा चुनें", 18f)
-        val mode = add(Button(this).apply { isAllCaps = false })
-        text("पहले ✋ दबाकर पेज को उंगली से खिसकाएँ या टैप करें, फिर ✂️ पर लौटकर पीले डिब्बे से हिस्सा काटें।", 13f)
-        page = WebSourceView(this)
+        val row = add(LinearLayout(this))
+        modes = listOf("✋ पेज चलाएँ", "✂️ क्रॉप", "👁 नतीजा").mapIndexed { i, name ->
+            Button(this).apply {
+                text = name
+                isAllCaps = false
+                setOnClickListener { picking = false; switchTo(i) }
+                row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
+            }
+        }
+        text("✋ में पेज खिसकाएँ, टैप करें, दो उंगली से ज़ूम करें। ✂️ में पीला डिब्बा खींचें, दो उंगली से छोटा-बड़ा करें। 👁 में वही दिखेगा जो तैरते डिब्बे में आएगा।", 13f)
+        page = WebSourceView(this, look.id)
+        page.browse = false
         crop = CropBox(this, look) { render() }
-        pageHolder = add(FrameLayout(this))
+        pageHolder = add(FrameLayout(this).apply { setBackgroundColor(0xFF3A3F55.toInt()) })
         pageHolder.addView(page)
         pageHolder.addView(crop)
 
-        fun label() {
-            mode.text = if (page.browse) "✂️ हो गया, अब क्रॉप डिब्बा दिखाएँ" else "✋ पेज को उंगली से चलाएँ"
-        }
-        label()
-        mode.setOnClickListener {
-            picking = false
-            if (page.browse) page.keepPlace(look)
-            page.browse = !page.browse
-            crop.visibility = if (page.browse) View.INVISIBLE else View.VISIBLE
-            label()
-            if (!page.browse) render()
-        }
-
-        text("👁 ऐसा दिखेगा", 18f)
-        result = WebSourceView(this)
-        resultHolder = add(FrameLayout(this).apply { setBackgroundColor(0xFF3A3F55.toInt()) })
-        resultHolder.addView(result)
-
         button("↺ पूरा पेज (क्रॉप हटाएँ)") { crop.reset() }
-        button("⟳ पेज दोबारा खोलें") { page.reload(); result.reload() }
+        button("⟳ पेज दोबारा खोलें") { page.reload() }
         button("🏠 शुरू वाले लिंक पर लौटें") {
             look.forgetPlace()
             page.openAgain()
-            result.openAgain()
             render()
         }
         text("पेज की चौड़ाई", 14f)
@@ -106,7 +96,7 @@ class WebEditActivity : Activity() {
             setOnCheckedChangeListener { _, on -> set("Key", on) }
         })
         button("🎯 पेज पर टैप करके रंग चुनें") {
-            if (page.browse) mode.performClick()
+            switchTo(CROP)
             picking = true
             crop.visibility = View.INVISIBLE
             toast("ऊपर पेज में उस रंग पर टैप करें जिसे हटाना है")
@@ -147,18 +137,40 @@ class WebEditActivity : Activity() {
         button("✅ हो गया") { finish() }
 
         watchTaps()
-        column.post { render() }
+        ready = true
+    }
+
+    private fun switchTo(next: Int) {
+        if (page.browse && next != BROWSE) page.keepPlace(look)
+        mode = next
+        page.browse = next == BROWSE
+        crop.visibility = if (next == CROP) View.VISIBLE else View.INVISIBLE
+        render()
+    }
+
+    /** तैरता डिब्बा हटे, पेज एडिटर में आए */
+    override fun onResume() {
+        super.onResume()
+        if (!ready) return
+        WebPage.editing = look.id
+        prefs.set("editTick", prefs.int("editTick", 0) + 1)
+        page.release()
+        pageHolder.removeView(page)
+        page = WebSourceView(this, look.id)
+        pageHolder.addView(page, 0)
+        watchTaps()
+        column.post { switchTo(mode) }
     }
 
     /** सेटिंग तुरंत सेव होती है, तैरता डिब्बा भी साथ बदलता है */
     private fun set(name: String, value: Int) {
         prefs.set("${look.id}$name", value)
-        render()
+        if (name in listOf("Width", "Height", "Zoom")) render() else switchTo(PREVIEW)
     }
 
     private fun set(name: String, value: Boolean) {
         prefs.set("${look.id}$name", value)
-        render()
+        switchTo(PREVIEW)
     }
 
     private fun render() {
@@ -167,15 +179,13 @@ class WebEditActivity : Activity() {
         val short = minOf(metrics.widthPixels, metrics.heightPixels)
 
         val pageWidth = short * look.widthPercent / 100
-        val fit = minOf(1f, room.toFloat() / pageWidth.coerceAtLeast(1))
-        val (w, h) = page.show(look, short, fit, full = true)
+        val preview = mode == PREVIEW
+        val shown = if (preview) pageWidth * (look.right - look.left) else pageWidth.toFloat()
+        val most = room / shown.coerceAtLeast(1f)
+        val scale = minOf(if (preview) look.zoom / 100f else 1f, most)
+        val (w, h) = page.show(look, short, scale, full = !preview)
         size(page, w, h)
         size(crop, w, h)
-
-        val visible = pageWidth * (look.right - look.left)
-        val scale = minOf(look.zoom / 100f, room / visible.coerceAtLeast(1f))
-        val (rw, rh) = result.show(look, short, scale)
-        size(result, rw, rh)
     }
 
     private fun size(view: View, width: Int, height: Int) {
@@ -211,7 +221,7 @@ class WebEditActivity : Activity() {
     private fun useKey(value: Int) {
         prefs.set("${look.id}KeyColor", value)
         paintSwatch()
-        if (keySwitch.isChecked) render() else keySwitch.isChecked = true
+        if (keySwitch.isChecked) switchTo(PREVIEW) else keySwitch.isChecked = true
     }
 
     private fun paintSwatch() = paint(keySwatch, "हटने वाला रंग", look.keyColor)
@@ -266,22 +276,24 @@ class WebEditActivity : Activity() {
 
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_SHORT).show()
 
-    /** ✋ मोड में ही बाहर निकलें तो भी जगह याद रहे */
+    /** पेज वापस तैरते डिब्बे को दें */
     override fun onPause() {
-        if (::result.isInitialized && page.browse) page.keepPlace(look)
-        super.onPause()
-    }
-
-    override fun onDestroy() {
-        main.removeCallbacksAndMessages(null)
-        if (::result.isInitialized) {
-            page.destroy()
-            result.destroy()
+        if (ready) {
+            main.removeCallbacksAndMessages(null)
+            picking = false
+            if (page.browse) page.keepPlace(look)
+            page.browse = false
+            page.release()
+            WebPage.editing = null
+            prefs.set("editTick", prefs.int("editTick", 0) + 1)
         }
-        super.onDestroy()
+        super.onPause()
     }
 
     companion object {
         const val SOURCE = "source"
+        private const val BROWSE = 0
+        private const val CROP = 1
+        private const val PREVIEW = 2
     }
 }

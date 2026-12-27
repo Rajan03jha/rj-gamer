@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.View
 import kotlin.math.abs
 
@@ -24,6 +25,21 @@ class CropBox(context: Context, private val look: WebLook, private val changed: 
     private var moveT = false
     private var moveR = false
     private var moveB = false
+
+    /** दो उंगली: डिब्बा बीच से छोटा-बड़ा */
+    private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+        override fun onScale(detector: ScaleGestureDetector): Boolean {
+            val w = ((r - l) * detector.scaleFactor).coerceIn(MIN, 1f)
+            val h = ((b - t) * detector.scaleFactor).coerceIn(MIN, 1f)
+            l = ((l + r - w) / 2).coerceIn(0f, 1f - w)
+            t = ((t + b - h) / 2).coerceIn(0f, 1f - h)
+            r = l + w
+            b = t + h
+            invalidate()
+            return true
+        }
+    })
+    private var pinched = false
 
     fun reset() {
         l = 0f; t = 0f; r = 1f; b = 1f
@@ -57,6 +73,13 @@ class CropBox(context: Context, private val look: WebLook, private val changed: 
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
+        pinch.onTouchEvent(e)
+        if (e.actionMasked == MotionEvent.ACTION_DOWN) pinched = false
+        if (e.pointerCount > 1) pinched = true
+        if (pinched) {
+            if (e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) save()
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent.requestDisallowInterceptTouchEvent(true)

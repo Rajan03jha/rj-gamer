@@ -2,11 +2,13 @@ package com.rajan03jha.rjgamer
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.graphics.Color
 import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.view.MotionEvent
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -124,21 +126,38 @@ class WebLook(private val prefs: Extras, val id: String) {
     }
 }
 
-/** वेब पेज का चुना हुआ हिस्सा, क्रोमा की और स्टाइल के साथ */
-@SuppressLint("SetJavaScriptEnabled", "ViewConstructor")
-class WebSourceView(context: Context) : FrameLayout(context) {
-    private val web = WebView(context).apply {
+/**
+ * हर browser source का एक ही पेज। एडिटर और तैरता डिब्बा बारी-बारी से इसी को दिखाते हैं,
+ * इसलिए सर्च, बंद किया ऐड, scroll और ज़ूम वैसे ही रहते हैं।
+ */
+@SuppressLint("SetJavaScriptEnabled")
+class WebPage private constructor(app: Context) {
+    val host = MutableContextWrapper(app)
+    var loaded = ""
+    var wantX = 0
+    var wantY = 0
+    /** true: उंगली सीधे पेज पर (खिसकाना, टैप, ज़ूम) */
+    var browse = false
+
+    val web = WebView(host).apply {
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
         webViewClient = object : WebViewClient() {
             // ऐप खोलने वाले लिंक (intent:, market:) पर पेज न बिगड़े
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
                 request.url.scheme != "https" && request.url.scheme != "http"
 
-            override fun onPageFinished(view: WebView, url: String) = restoreScroll()
+            override fun onPageFinished(view: WebView, url: String) {
+                // जो पेज ज़ूम रोकते हैं, उनमें भी दो उंगली से ज़ूम हो
+                view.evaluateJavascript(ALLOW_ZOOM, null)
+                restoreScroll()
+            }
         }
         setBackgroundColor(Color.TRANSPARENT)
         isVerticalScrollBarEnabled = false
@@ -146,37 +165,56 @@ class WebSourceView(context: Context) : FrameLayout(context) {
         pivotX = 0f
         pivotY = 0f
     }
-    private val mobileAgent = web.settings.userAgentString
-    private val shader by lazy { RuntimeShader(LOOK_SHADER) }
-    private var loaded = ""
-    private var wantX = 0
-    private var wantY = 0
-
-    /** true: उंगली सीधे पेज पर (खिसकाना, टैप करना) */
-    var browse = false
+    val mobileAgent: String = web.settings.userAgentString
 
     /** पेज की चीज़ें देर से आती हैं, इसलिए कुछ बार */
-    private fun restoreScroll() {
+    fun restoreScroll() {
         for (wait in longArrayOf(100, 800, 2500)) {
             web.postDelayed({ if (!browse) web.scrollTo(wantX, wantY) }, wait)
         }
+    }
+
+    companion object {
+        private val pages = HashMap<String, WebPage>()
+        /** एडिटर में खुला source; तब तक तैरता डिब्बा हटा रहता है */
+        var editing: String? = null
+
+        fun of(context: Context, id: String) = pages.getOrPut(id) { WebPage(context.applicationContext) }
+
+        private const val ALLOW_ZOOM = "(function(){var m=document.querySelector('meta[name=viewport]');" +
+            "if(m)m.setAttribute('content','width=device-width,initial-scale=1,minimum-scale=0.25," +
+            "maximum-scale=10,user-scalable=yes');})()"
+    }
+}
+
+/** वेब पेज का चुना हुआ हिस्सा, क्रोमा की और स्टाइल के साथ */
+@SuppressLint("ViewConstructor")
+class WebSourceView(context: Context, id: String) : FrameLayout(context) {
+    private val page = WebPage.of(context, id)
+    private val web = page.web
+    private val shader by lazy { RuntimeShader(LOOK_SHADER) }
+    var browse
+        get() = page.browse
+        set(value) { page.browse = value }
+
+    init {
+        (web.parent as? ViewGroup)?.removeView(web)
+        page.host.baseContext = context
+        addView(web, LayoutParams(1, 1))
+        web.onResume()
     }
 
     /** अभी जो पेज और जगह दिख रही है उसे याद रखें */
     fun keepPlace(look: WebLook) {
         val open = web.url?.takeIf { it.startsWith("https://") } ?: return
         look.savePlace(open, web.scrollX, web.scrollY)
-        loaded = open
-        wantX = web.scrollX
-        wantY = web.scrollY
+        page.loaded = open
+        page.wantX = web.scrollX
+        page.wantY = web.scrollY
     }
 
     fun openAgain() {
-        loaded = ""
-    }
-
-    init {
-        addView(web, LayoutParams(1, 1))
+        page.loaded = ""
     }
 
     /** touch पेज को नहीं, खिसकाने वाले को मिले */
@@ -200,14 +238,15 @@ class WebSourceView(context: Context) : FrameLayout(context) {
         val b = if (full) 1f else look.bottom
 
         val url = look.url
-        val scrolled = wantX != look.scrollX || wantY != look.scrollY
-        wantX = look.scrollX
-        wantY = look.scrollY
-        if (scrolled && url == loaded) restoreScroll()
-        if (url != loaded && url.startsWith("https://")) {
-            loaded = url
+        val scrolled = page.wantX != look.scrollX || page.wantY != look.scrollY
+        page.wantX = look.scrollX
+        page.wantY = look.scrollY
+        if (scrolled && url == page.loaded) page.restoreScroll()
+        if (url != page.loaded && url.startsWith("https://")) {
+            page.loaded = url
             // YouTube chat का पेज कंप्यूटर वाले ब्राउज़र को ही ठीक खुलता है
-            web.settings.userAgentString = if (url.contains("youtube.com/live_chat")) DESKTOP_AGENT else mobileAgent
+            web.settings.userAgentString =
+                if (url.contains("youtube.com/live_chat")) DESKTOP_AGENT else page.mobileAgent
             web.loadUrl(url)
         }
 
@@ -247,9 +286,11 @@ class WebSourceView(context: Context) : FrameLayout(context) {
 
     fun reload() = web.reload()
 
-    fun destroy() {
-        (web.parent as? android.view.ViewGroup)?.removeView(web)
-        web.destroy()
+    /** पेज बंद नहीं होता, बस इस डिब्बे से अलग होता है */
+    fun release() {
+        if (web.parent !== this) return
+        removeView(web)
+        page.host.baseContext = context.applicationContext
     }
 
     private companion object {
