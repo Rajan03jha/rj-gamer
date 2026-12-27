@@ -25,6 +25,9 @@ class CropBox(context: Context, private val look: WebLook, private val changed: 
     private var moveT = false
     private var moveR = false
     private var moveB = false
+    private var drawing = false
+    private var startX = 0f
+    private var startY = 0f
 
     /** दो उंगली: डिब्बा बीच से छोटा-बड़ा */
     private val pinch = ScaleGestureDetector(context, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -69,6 +72,26 @@ class CropBox(context: Context, private val look: WebLook, private val changed: 
         canvas.drawRect(x1, y1, x2, y2, paint)
         paint.style = Paint.Style.FILL
         for (x in listOf(x1, x2)) for (y in listOf(y1, y2)) canvas.drawCircle(x, y, 7 * density, paint)
+        // चारों किनारों पर तीर वाले बटन
+        val cx = (x1 + x2) / 2
+        val cy = (y1 + y2) / 2
+        arrow(canvas, "▲", cx, y1)
+        arrow(canvas, "▼", cx, y2)
+        arrow(canvas, "◀", x1, cy)
+        arrow(canvas, "▶", x2, cy)
+    }
+
+    private fun arrow(canvas: Canvas, mark: String, x: Float, y: Float) {
+        val radius = 13 * density
+        // पेज के किनारे पर भी पूरा दिखे
+        val px = x.coerceIn(radius, maxOf(radius, width - radius))
+        val py = y.coerceIn(radius, maxOf(radius, height - radius))
+        paint.color = Color.YELLOW
+        canvas.drawCircle(px, py, radius, paint)
+        paint.color = Color.BLACK
+        paint.textSize = 13 * density
+        paint.textAlign = Paint.Align.CENTER
+        canvas.drawText(mark, px, py - (paint.ascent() + paint.descent()) / 2, paint)
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -86,16 +109,38 @@ class CropBox(context: Context, private val look: WebLook, private val changed: 
                 lastX = e.x
                 lastY = e.y
                 val reach = 28 * density
-                moveL = abs(e.x - l * width) < reach
-                moveR = !moveL && abs(e.x - r * width) < reach
-                moveT = abs(e.y - t * height) < reach
-                moveB = !moveT && abs(e.y - b * height) < reach
-                // किनारे से दूर: पूरा डिब्बा खिसकाएँ
+                val inX = e.x > l * width - reach && e.x < r * width + reach
+                val inY = e.y > t * height - reach && e.y < b * height + reach
+                moveL = inY && abs(e.x - l * width) < reach
+                moveR = !moveL && inY && abs(e.x - r * width) < reach
+                moveT = inX && abs(e.y - t * height) < reach
+                moveB = !moveT && inX && abs(e.y - b * height) < reach
+                drawing = false
                 if (!(moveL || moveR || moveT || moveB)) {
-                    moveL = true; moveR = true; moveT = true; moveB = true
+                    val full = r - l > 0.98f && b - t > 0.98f
+                    if (full || !(inX && inY)) {
+                        // बाहर (या पूरे पेज पर) उंगली खींचें: नया डिब्बा
+                        drawing = true
+                        startX = (e.x / width).coerceIn(0f, 1f)
+                        startY = (e.y / height).coerceIn(0f, 1f)
+                    } else {
+                        // बीच से: पूरा डिब्बा खिसकाएँ
+                        moveL = true; moveR = true; moveT = true; moveB = true
+                    }
                 }
             }
-            MotionEvent.ACTION_MOVE -> {
+            MotionEvent.ACTION_MOVE -> if (drawing) {
+                val x = (e.x / width).coerceIn(0f, 1f)
+                val y = (e.y / height).coerceIn(0f, 1f)
+                // हल्के से टैप पर पुराना डिब्बा न मिटे
+                if (abs(x - startX) > MIN && abs(y - startY) > MIN) {
+                    l = minOf(x, startX)
+                    r = maxOf(x, startX)
+                    t = minOf(y, startY)
+                    b = maxOf(y, startY)
+                    invalidate()
+                }
+            } else {
                 var dx = (e.x - lastX) / width.coerceAtLeast(1)
                 var dy = (e.y - lastY) / height.coerceAtLeast(1)
                 lastX = e.x

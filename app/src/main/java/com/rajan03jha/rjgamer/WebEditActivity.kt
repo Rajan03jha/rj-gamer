@@ -67,13 +67,18 @@ class WebEditActivity : Activity() {
                 row.addView(this, LinearLayout.LayoutParams(0, -2, 1f))
             }
         }
-        text("✋ में पेज खिसकाएँ, टैप करें, दो उंगली से ज़ूम करें। ✂️ में पीला डिब्बा खींचें, दो उंगली से छोटा-बड़ा करें। 👁 में वही दिखेगा जो तैरते डिब्बे में आएगा।", 13f)
+        text("✋ में पेज खिसकाएँ, टैप करें, दो उंगली से ज़ूम करें। ✂️ में उंगली खींचकर डिब्बा बनाएँ, तीर पकड़कर घटाएँ-बढ़ाएँ, फिर ✅ दबाएँ। 👁 में वही दिखेगा जो तैरते डिब्बे में आएगा।", 13f)
         page = WebSourceView(this, look.id)
         page.browse = false
         crop = CropBox(this, look) { render() }
         pageHolder = add(FrameLayout(this).apply { setBackgroundColor(0xFF3A3F55.toInt()) })
         pageHolder.addView(page)
         pageHolder.addView(crop)
+        button("✅ सिर्फ़ यही हिस्सा दिखाओ") {
+            picking = false
+            switchTo(PREVIEW)
+            toast("सेव हो गया। तैरते डिब्बे में सिर्फ़ यही हिस्सा आएगा")
+        }
 
         button("↺ पूरा पेज (क्रॉप हटाएँ)") { crop.reset() }
         button("⟳ पेज दोबारा खोलें") { page.reload() }
