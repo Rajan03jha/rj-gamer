@@ -57,12 +57,27 @@ class WebEditActivity : Activity() {
             return
         }
 
-        text("✂️ पेज: पीले डिब्बे से हिस्सा चुनें", 18f)
+        text("✂️ पेज: हिस्सा चुनें", 18f)
+        val mode = add(Button(this).apply { isAllCaps = false })
+        text("पहले ✋ दबाकर पेज को उंगली से खिसकाएँ या टैप करें, फिर ✂️ पर लौटकर पीले डिब्बे से हिस्सा काटें।", 13f)
         page = WebSourceView(this)
         crop = CropBox(this, look) { render() }
         pageHolder = add(FrameLayout(this))
         pageHolder.addView(page)
         pageHolder.addView(crop)
+
+        fun label() {
+            mode.text = if (page.browse) "✂️ हो गया, अब क्रॉप डिब्बा दिखाएँ" else "✋ पेज को उंगली से चलाएँ"
+        }
+        label()
+        mode.setOnClickListener {
+            picking = false
+            if (page.browse) page.keepPlace(look)
+            page.browse = !page.browse
+            crop.visibility = if (page.browse) View.INVISIBLE else View.VISIBLE
+            label()
+            if (!page.browse) render()
+        }
 
         text("👁 ऐसा दिखेगा", 18f)
         result = WebSourceView(this)
@@ -71,6 +86,12 @@ class WebEditActivity : Activity() {
 
         button("↺ पूरा पेज (क्रॉप हटाएँ)") { crop.reset() }
         button("⟳ पेज दोबारा खोलें") { page.reload(); result.reload() }
+        button("🏠 शुरू वाले लिंक पर लौटें") {
+            look.forgetPlace()
+            page.openAgain()
+            result.openAgain()
+            render()
+        }
         text("पेज की चौड़ाई", 14f)
         seek(20, 200, "Width", look.widthPercent)
         text("पेज की लंबाई", 14f)
@@ -85,6 +106,7 @@ class WebEditActivity : Activity() {
             setOnCheckedChangeListener { _, on -> set("Key", on) }
         })
         button("🎯 पेज पर टैप करके रंग चुनें") {
+            if (page.browse) mode.performClick()
             picking = true
             crop.visibility = View.INVISIBLE
             toast("ऊपर पेज में उस रंग पर टैप करें जिसे हटाना है")
@@ -243,6 +265,12 @@ class WebEditActivity : Activity() {
         add(Button(this).apply { text = value; isAllCaps = false; setOnClickListener { click() } })
 
     private fun toast(value: String) = Toast.makeText(this, value, Toast.LENGTH_SHORT).show()
+
+    /** ✋ मोड में ही बाहर निकलें तो भी जगह याद रहे */
+    override fun onPause() {
+        if (::result.isInitialized && page.browse) page.keepPlace(look)
+        super.onPause()
+    }
 
     override fun onDestroy() {
         main.removeCallbacksAndMessages(null)

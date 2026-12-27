@@ -7,6 +7,7 @@ import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
 import android.view.MotionEvent
 import android.view.View
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -73,6 +74,23 @@ class WebLook(private val prefs: Extras, val id: String) {
 
     /** comments में YouTube लाइव का आम लिंक डालें तो chat वाला पेज खुले */
     val url: String
+        get() = if (moved) prefs.str("${id}Open").ifEmpty { linkUrl } else linkUrl
+
+    /** उंगली से पेज पर आगे गए या खिसकाया, वह इसी लिंक के लिए याद रहता है */
+    private val moved get() = prefs.str("${id}OpenFor") == rawUrl
+    val scrollX get() = if (moved) prefs.int("${id}Sx", 0) else 0
+    val scrollY get() = if (moved) prefs.int("${id}Sy", 0) else 0
+
+    fun savePlace(open: String, x: Int, y: Int) {
+        prefs.set("${id}Open", open)
+        prefs.set("${id}OpenFor", rawUrl)
+        prefs.set("${id}Sx", x)
+        prefs.set("${id}Sy", y)
+    }
+
+    fun forgetPlace() = prefs.set("${id}OpenFor", "")
+
+    private val linkUrl: String
         get() {
             val value = rawUrl
             if (counter || !(value.contains("youtube.com") || value.contains("youtu.be")) ||
@@ -115,7 +133,13 @@ class WebSourceView(context: Context) : FrameLayout(context) {
         settings.mediaPlaybackRequiresUserGesture = false
         settings.allowFileAccess = false
         settings.allowContentAccess = false
-        webViewClient = WebViewClient()
+        webViewClient = object : WebViewClient() {
+            // ऐप खोलने वाले लिंक (intent:, market:) पर पेज न बिगड़े
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                request.url.scheme != "https" && request.url.scheme != "http"
+
+            override fun onPageFinished(view: WebView, url: String) = restoreScroll()
+        }
         setBackgroundColor(Color.TRANSPARENT)
         isVerticalScrollBarEnabled = false
         isHorizontalScrollBarEnabled = false
@@ -125,13 +149,43 @@ class WebSourceView(context: Context) : FrameLayout(context) {
     private val mobileAgent = web.settings.userAgentString
     private val shader by lazy { RuntimeShader(LOOK_SHADER) }
     private var loaded = ""
+    private var wantX = 0
+    private var wantY = 0
+
+    /** true: उंगली सीधे पेज पर (खिसकाना, टैप करना) */
+    var browse = false
+
+    /** पेज की चीज़ें देर से आती हैं, इसलिए कुछ बार */
+    private fun restoreScroll() {
+        for (wait in longArrayOf(100, 800, 2500)) {
+            web.postDelayed({ if (!browse) web.scrollTo(wantX, wantY) }, wait)
+        }
+    }
+
+    /** अभी जो पेज और जगह दिख रही है उसे याद रखें */
+    fun keepPlace(look: WebLook) {
+        val open = web.url?.takeIf { it.startsWith("https://") } ?: return
+        look.savePlace(open, web.scrollX, web.scrollY)
+        loaded = open
+        wantX = web.scrollX
+        wantY = web.scrollY
+    }
+
+    fun openAgain() {
+        loaded = ""
+    }
 
     init {
         addView(web, LayoutParams(1, 1))
     }
 
     /** touch पेज को नहीं, खिसकाने वाले को मिले */
-    override fun onInterceptTouchEvent(ev: MotionEvent) = true
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        if (!browse) return true
+        // बाहर वाली स्क्रीन scroll न हो, उंगली पेज को मिले
+        parent?.requestDisallowInterceptTouchEvent(true)
+        return false
+    }
 
     /**
      * full = true: पूरा पेज बिना क्रॉप और बिना असर (एडिटर के लिए)।
@@ -146,6 +200,10 @@ class WebSourceView(context: Context) : FrameLayout(context) {
         val b = if (full) 1f else look.bottom
 
         val url = look.url
+        val scrolled = wantX != look.scrollX || wantY != look.scrollY
+        wantX = look.scrollX
+        wantY = look.scrollY
+        if (scrolled && url == loaded) restoreScroll()
         if (url != loaded && url.startsWith("https://")) {
             loaded = url
             // YouTube chat का पेज कंप्यूटर वाले ब्राउज़र को ही ठीक खुलता है
