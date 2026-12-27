@@ -228,7 +228,7 @@ class ExtrasActivity : Activity() {
         title: String, key: String, type: Int = InputType.TYPE_CLASS_TEXT, hintValue: String = "",
     ) {
         text(title, 14f)
-        add(EditText(this).apply {
+        val field = EditText(this).apply {
             inputType = type
             hint = hintValue.ifEmpty { title }
             setText(prefs.str(key, hintValue))
@@ -237,7 +237,10 @@ class ExtrasActivity : Activity() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
                 override fun afterTextChanged(s: Editable?) = prefs.set(key, s.toString())
             })
-        })
+        }
+        val secret = type and InputType.TYPE_MASK_VARIATION == InputType.TYPE_TEXT_VARIATION_PASSWORD &&
+            type and InputType.TYPE_MASK_CLASS == InputType.TYPE_CLASS_TEXT
+        add(if (secret) withEye(field) else field)
     }
 
     private fun seek(low: Int, high: Int, key: String, default: Int) = add(SeekBar(this).apply {
