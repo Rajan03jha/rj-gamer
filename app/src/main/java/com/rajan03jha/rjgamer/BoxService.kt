@@ -48,6 +48,7 @@ class BoxService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        running = true
         prefs = boxStore(this)
         windows = getSystemService(WindowManager::class.java)
     }
@@ -193,6 +194,7 @@ class BoxService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         if (started) prefs.unregisterOnSharedPreferenceChangeListener(listener)
         started = false
         main.removeCallbacksAndMessages(null)
@@ -205,6 +207,7 @@ class BoxService : Service() {
         const val START = "start"
         const val STOP = "stop"
         const val LOCK = "lock"
+        @Volatile var running = false
         private const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS

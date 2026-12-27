@@ -44,6 +44,7 @@ class ExtrasService : Service() {
     private var button: TextView? = null
     private var cover: View? = null
     private var fetching = false
+    private val menu by lazy { GameMenu(this) }
     private var chat: ScrollView? = null
     private val chatLines = ArrayDeque<ChatLine>()
     private var chatId = ""
@@ -392,12 +393,12 @@ class ExtrasService : Service() {
             val size = (52 * resources.displayMetrics.density).toInt()
             val p = params(size, size)
             view.layoutParams = p
-            drag(view, p, "button", 0.98f, 0.45f, { prefs.set("waiting", !prefs.waiting) })
+            drag(view, p, "button", 0.98f, 0.45f, { menu.toggle() })
             button = view
         }
         // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
         view.visibility = if (cover != null) View.GONE else View.VISIBLE
-        view.text = if (prefs.waiting) "▶" else "⏸"
+        view.text = "☰"
         view.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
             setColor(if (prefs.waiting) 0xEE1F9D55.toInt() else 0xCCFF7A18.toInt())
@@ -542,6 +543,7 @@ class ExtrasService : Service() {
         removeCounter()
         removeWebChat()
         removeButton()
+        menu.close()
         showChat()
         showCover(false)
         // StreamService इसे सुनकर लाइव को सामान्य कर देता है

@@ -33,3 +33,7 @@ Developer: **RAJAN03JHA** · Effective: 22 December 2026
 **We (the developer) collect no data.** No accounts, ads, analytics or developer servers. The selected app's screen, game/media audio, microphone and (optionally) front camera are sent only over your local network to your own computer. Nothing is recorded or stored; only settings and the link key are kept on the phone. Calls are detected from the phone's audio mode alone (no call logs, numbers, contacts or messages are read), and the mic is muted during a call. Media is encrypted (DTLS-SRTP); signalling is plain HTTP, so use only a trusted network. Choose "a single app", never "entire screen". Whatever you stream onward through OBS is covered by that platform's policy.
 
 Questions: open an issue on this GitHub repository.
+
+## ब्राउज़र / Browser
+ऐप के ब्राउज़र और browser source में खुलने वाली वेबसाइटें (जैसे Google) अपनी privacy policy के हिसाब से आपका डेटा लेती हैं।
+Websites opened in the in-app browser or browser sources (for example Google) receive data under their own privacy policies.

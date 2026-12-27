@@ -45,6 +45,7 @@ class CamOnlyService : Service() {
             Prefs(this).let { it.cameraLocked = !it.cameraLocked }
             if (capturer != null) goForeground() // notification का बटन बदलें
         }
+        running = true
         if (capturer != null) return START_NOT_STICKY
         try {
             goForeground()
@@ -145,6 +146,7 @@ class CamOnlyService : Service() {
     }
 
     override fun onDestroy() {
+        running = false
         main.removeCallbacksAndMessages(null)
         availability?.let { getSystemService(CameraManager::class.java).unregisterAvailabilityCallback(it) }
         prefsListener?.let { getSharedPreferences("rj", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(it) }
@@ -164,5 +166,6 @@ class CamOnlyService : Service() {
     companion object {
         const val STOP = "stop"
         const val TOGGLE_LOCK = "lock"
+        @Volatile var running = false
     }
 }

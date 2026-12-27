@@ -63,6 +63,20 @@
             android:name=".ExtrasActivity"
             android:exported="false" />
         <activity
+            android:name=".CamToggleActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".BrowserService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-opened floating web browser window shown over other apps" />
+        </service>
+        <activity
             android:name=".WebEditActivity"
             android:exported="false" />
         <service

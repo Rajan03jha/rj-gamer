@@ -79,6 +79,16 @@ class MainActivity : Activity() {
             getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("RJ Gamer", first))
             toast("कॉपी हो गया")
         }
+        button("☰ गेम मेन्यू चालू करें (सब कुछ एक जगह)") {
+            if (!android.provider.Settings.canDrawOverlays(this)) {
+                toast("'Display over other apps' चालू करें, फिर यही बटन दोबारा दबाएँ")
+                askOverlay()
+            } else {
+                Extras(this).set("floatButton", true)
+                startForegroundService(Intent(this, ExtrasService::class.java).setAction(ExtrasService.START))
+                toast("स्क्रीन पर ☰ बटन दबाएँ")
+            }
+        }
         button("▶ लाइव शुरू करें") { start() }
         button("✖ बंद करें") { stopService(Intent(this, StreamService::class.java)) }
         button("🤳 सिर्फ़ कैमरा चालू करें (बिना OBS)") { startCameraOnly() }

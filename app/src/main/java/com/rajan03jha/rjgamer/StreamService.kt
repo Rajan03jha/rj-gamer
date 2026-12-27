@@ -40,6 +40,9 @@ class StreamService : Service() {
         const val LAYOUT = "layout"
         const val CAMERA_RETRY = "camera"
         @Volatile var running = false
+        /** मेन्यू के switch के लिए */
+        @Volatile var screenHidden = true
+        @Volatile var micMutedByUser = false
         @Volatile var cameraStatus = ""
         @Volatile var cameraFrames = 0L
     }
@@ -366,6 +369,8 @@ class StreamService : Service() {
         screenTrack?.setEnabled(!manualHidden && !waiting)
         cameraTrack?.setEnabled(!manualHidden && !waiting)
         audioTrack?.setEnabled(!(waiting && extras.muteOnWait))
+        screenHidden = manualHidden
+        micMutedByUser = micOff
         mixer.micMuted = micOff || inCall
         getSystemService(NotificationManager::class.java).notify(1, notification())
         sendState()
