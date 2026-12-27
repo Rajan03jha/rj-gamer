@@ -1,0 +1,466 @@
+package com.rajan03jha.rjgamer
+
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.SharedPreferences
+import android.content.pm.ServiceInfo
+import android.content.res.Configuration
+import android.graphics.Color
+import android.graphics.ImageDecoder
+import android.graphics.Outline
+import android.graphics.PixelFormat
+import android.graphics.drawable.AnimatedImageDrawable
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.provider.Settings
+import android.speech.tts.TextToSpeech
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewOutlineProvider
+import android.view.WindowManager
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import java.util.Locale
+import kotlin.concurrent.thread
+
+/** तैरता कैरेक्टर; नए subscriber पर थैंक यू वाला कैरेक्टर, नाम और आवाज़ */
+class CharService : Service() {
+    private val main = Handler(Looper.getMainLooper())
+    private lateinit var store: SharedPreferences
+    private lateinit var extras: Extras
+    private lateinit var windows: WindowManager
+
+    private var root: LinearLayout? = null
+    private var holder: FrameLayout? = null
+    private var label: TextView? = null
+    private var params: WindowManager.LayoutParams? = null
+    private var animator: ObjectAnimator? = null
+    private var signature = ""
+    private var aspect = 1f
+    private var fetching = false
+    private val queue = ArrayDeque<String>()
+    /** अभी alert में दिख रहा नाम */
+    private var alert: String? = null
+    private var speech: TextToSpeech? = null
+    private var speechReady = false
+    /** आवाज़ तैयार होने से पहले आया नाम */
+    private var unsaid: String? = null
+
+    private val endAlert = Runnable {
+        alert = null
+        nextAlert()
+    }
+
+    private val poll = object : Runnable {
+        override fun run() {
+            main.removeCallbacks(this)
+            if (!running) return
+            main.postDelayed(this, 30_000)
+            if (fetching || !YouTubeLogin.loggedIn(this@CharService)) return
+            fetching = true
+            thread {
+                val result = YouTubeLogin.recent(applicationContext)
+                main.post {
+                    fetching = false
+                    if (!running || !YouTubeLogin.loggedIn(this@CharService)) return@post
+                    result.onSuccess { found(it) }.onFailure { status = "⚠️ ${it.message}" }
+                }
+            }
+        }
+    }
+
+    private fun found(list: List<Subscriber>) {
+        status = if (list.isEmpty()) "✅ जुड़ा है, अभी कोई public subscriber नहीं मिला" else "✅ नए subscriber पर नज़र है"
+        val seen = store.getString("seen", null)?.split(",")?.filter { it.isNotEmpty() }
+        val known = seen.orEmpty().toSet()
+        val fresh = list.filter { it.id !in known }
+        val edit = store.edit()
+        edit.putString("seen", (fresh.map { it.id } + seen.orEmpty()).take(500).joinToString(","))
+        list.firstOrNull()?.let { edit.putString("lastName", it.name) }
+        edit.apply()
+        // पहली बार में पुराने नामों का alert नहीं
+        if (seen != null) {
+            fresh.asReversed().forEach { queue.add(it.name) }
+            if (alert == null) nextAlert()
+        }
+    }
+
+    private fun nextAlert() {
+        main.removeCallbacks(endAlert)
+        // वेटिंग के समय नाम रुके रहें, बाद में दिखें
+        if (extras.waiting && ExtrasService.running) {
+            main.postDelayed(endAlert, 3000)
+            refresh()
+            return
+        }
+        alert = queue.removeFirstOrNull()
+        alert?.let {
+            main.postDelayed(endAlert, store.getInt("seconds", 8) * 1000L)
+            say(it)
+        }
+        refresh()
+    }
+
+    private fun say(name: String) {
+        if (!store.getBoolean("speak", true)) return
+        if (!speechReady) {
+            unsaid = name
+            return
+        }
+        val line = store.getString("speakText", "Thank you {name}, subscribe करने के लिए धन्यवाद").orEmpty()
+        speech?.speak(line.replace("{name}", name), TextToSpeech.QUEUE_FLUSH, null, "thanks")
+    }
+
+    private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "refresh") {
+            queue.clear()
+            status = ""
+            main.post(poll)
+        }
+        if (key != "seen" && key?.startsWith("pos") != true) refresh()
+    }
+
+    private val waitListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "waiting") refresh()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        store = charStore(this)
+        extras = Extras(this)
+        windows = getSystemService(WindowManager::class.java)
+        speech = TextToSpeech(this) { result ->
+            main.post {
+                if (result != TextToSpeech.SUCCESS) {
+                    status = "⚠️ फ़ोन की बोलने वाली आवाज़ (Text-to-speech) चालू नहीं है"
+                    return@post
+                }
+                speech?.language = Locale("hi", "IN")
+                speechReady = true
+                unsaid?.let { say(it) }
+                unsaid = null
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null || intent.action == STOP || !Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel("character", "RJ Gamer कैरेक्टर", NotificationManager.IMPORTANCE_LOW)
+        )
+        startForeground(6, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        val first = !running
+        if (first) {
+            running = true
+            status = ""
+            store.registerOnSharedPreferenceChangeListener(listener)
+            extras.store.registerOnSharedPreferenceChangeListener(waitListener)
+        }
+        if (intent.action == LOCK) store.edit().putBoolean("locked", !store.getBoolean("locked", false)).apply()
+        if (intent.action == TEST) {
+            queue.add("Test Subscriber")
+            if (alert == null) nextAlert()
+        }
+        refresh()
+        if (first) poll.run()
+        return START_NOT_STICKY
+    }
+
+    private fun action(text: String, name: String, code: Int): Notification.Action {
+        val intent = PendingIntent.getService(
+            this, code, Intent(this, CharService::class.java).setAction(name), PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Action.Builder(null, text, intent).build()
+    }
+
+    private fun notification(): Notification {
+        val open = PendingIntent.getActivity(
+            this, 60, Intent(this, CharActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        return Notification.Builder(this, "character")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("RJ Gamer कैरेक्टर चालू है")
+            .setContentText("बदलने के लिए दबाएँ")
+            .setContentIntent(open)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .addAction(action("🔔 Test", TEST, 61))
+            .addAction(action(if (store.getBoolean("locked", false)) "🔓 खोलें" else "🔒 लॉक", LOCK, 62))
+            .addAction(action("✖ बंद", STOP, 63))
+            .build()
+    }
+
+    private fun screen() = windows.maximumWindowMetrics.bounds
+
+    private fun orientationKey() = if (screen().width() > screen().height()) "Land" else "Port"
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
+
+    private fun create() {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(0, dp(8), 0, dp(8))
+            clipToPadding = false
+            clipChildren = false
+        }
+        val media = FrameLayout(this)
+        val name = TextView(this).apply {
+            gravity = Gravity.CENTER
+            maxLines = 2
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+        column.addView(media)
+        column.addView(name, LinearLayout.LayoutParams(-2, -2))
+        val p = WindowManager.LayoutParams(
+            -2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, BASE_FLAGS, PixelFormat.TRANSLUCENT,
+        ).apply {
+            flags = BASE_FLAGS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        drag(column, p)
+        root = column
+        holder = media
+        label = name
+        params = p
+        signature = ""
+    }
+
+    private fun remove() {
+        animator?.cancel()
+        animator = null
+        holder?.removeAllViews()
+        root?.let { runCatching { windows.removeViewImmediate(it) } }
+        root = null
+        holder = null
+        label = null
+        params = null
+    }
+
+    private fun refresh() {
+        if (!running) return
+        getSystemService(NotificationManager::class.java).notify(6, notification())
+        val always = store.getInt("mode", 0) == 0
+        val hidden = extras.waiting && ExtrasService.running
+        if (hidden || (!always && alert == null)) return remove()
+        if (root == null) create()
+        val column = root ?: return
+        val media = holder ?: return
+        val name = label ?: return
+        val p = params ?: return
+
+        val short = minOf(screen().width(), screen().height())
+        val width = short * store.getInt("size", 28) / 100
+        buildMedia(media, width, if (alert != null) THANKS else "")
+
+        val current = alert
+        val last = if (store.getBoolean("showLast", false)) store.getString("lastName", "").orEmpty() else ""
+        val line = if (current != null) {
+            store.getString("alertText", "🙏 Thank you").orEmpty() + "\n" + current
+        } else {
+            listOf(store.getString("emptyText", "🔔 SUBSCRIBE").orEmpty(), last)
+                .filter { it.isNotEmpty() }.joinToString("\n")
+        }
+        name.text = line
+        name.visibility = if (line.isEmpty()) View.GONE else View.VISIBLE
+        name.textSize = store.getInt("textSize", 15).toFloat()
+        name.setTextColor(COLORS[store.getInt("textColor", 0).coerceIn(0, COLORS.lastIndex)])
+        name.maxWidth = maxOf(width, short * 60 / 100)
+        name.setShadowLayer(4f, 1f, 1f, Color.BLACK)
+        name.background = if (store.getBoolean("textBox", true)) GradientDrawable().apply {
+            cornerRadius = dp(12).toFloat()
+            // इंतज़ार के समय लाल subscribe बटन जैसा
+            setColor(if (current == null) 0xEECC0000.toInt() else 0xCC000000.toInt())
+        } else null
+
+        bob(media)
+        val locked = store.getBoolean("locked", false)
+        var flags = BASE_FLAGS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        if (locked) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        p.flags = flags
+        p.alpha = if (locked) 0.8f else 1f // Android 12+ में touch पार जाने की सीमा
+        column.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        place(p, column.measuredWidth, column.measuredHeight)
+        if (column.parent == null) windows.addView(column, p) else windows.updateViewLayout(column, p)
+    }
+
+    /** कैरेक्टर बदलने पर ही दोबारा बनता है, ताकि वीडियो बीच में न रुके */
+    private fun buildMedia(media: FrameLayout, width: Int, slot: String) {
+        val file = charFile(this, slot)
+        var type = store.getInt("type$slot", CHAR_EMOJI)
+        if (type != CHAR_EMOJI && !file.exists()) type = CHAR_EMOJI
+        val shape = store.getInt("shape", 0)
+        val green = store.getBoolean("green$slot", false)
+        val sound = slot == THANKS && store.getBoolean("videoSound", false)
+        val fallback = if (slot == THANKS) "🙏" else "🤖"
+        val emoji = store.getString("emoji$slot", fallback).orEmpty().ifBlank { fallback }
+        val wanted = "$slot/$type/$shape/$green/$sound/$emoji/$width/${store.getLong("media$slot", 0)}"
+        if (wanted == signature) return
+        signature = wanted
+        media.removeAllViews()
+        aspect = 1f
+        when (type) {
+            CHAR_VIDEO -> {
+                lateinit var video: KeyVideoView
+                video = KeyVideoView(this, file, green, shape, sound, { w, h ->
+                    if (shape != 1 && video.parent === media) {
+                        aspect = w.toFloat() / h
+                        video.layoutParams = FrameLayout.LayoutParams(width, (width / aspect).toInt())
+                        main.post { relayout() }
+                    }
+                }, { status = "⚠️ यह वीडियो नहीं चला, दूसरा चुनें" })
+                media.addView(video, FrameLayout.LayoutParams(width, width))
+            }
+            CHAR_IMAGE -> {
+                val picture = runCatching {
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                        val f = minOf(1f, 720f / maxOf(info.size.width, info.size.height))
+                        decoder.setTargetSize(
+                            maxOf(1, (info.size.width * f).toInt()), maxOf(1, (info.size.height * f).toInt())
+                        )
+                    }
+                }.getOrNull()
+                if (picture == null) {
+                    status = "⚠️ यह तस्वीर नहीं खुली, दूसरी चुनें"
+                    return
+                }
+                aspect = picture.intrinsicWidth.toFloat() / maxOf(1, picture.intrinsicHeight)
+                val view = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setImageDrawable(picture)
+                    if (shape != 0) {
+                        clipToOutline = true
+                        outlineProvider = object : ViewOutlineProvider() {
+                            override fun getOutline(view: View, outline: Outline) {
+                                val radius = if (shape == 1) view.width / 2f else view.width * 0.18f
+                                outline.setRoundRect(0, 0, view.width, view.height, radius)
+                            }
+                        }
+                    }
+                }
+                val height = if (shape == 1) width else (width / aspect).toInt()
+                media.addView(view, FrameLayout.LayoutParams(width, height))
+                (picture as? AnimatedImageDrawable)?.apply {
+                    repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
+                    start()
+                }
+            }
+            else -> media.addView(TextView(this).apply {
+                text = emoji
+                gravity = Gravity.CENTER
+                setTextColor(Color.WHITE)
+                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, width * 0.7f)
+            }, FrameLayout.LayoutParams(width, width))
+        }
+    }
+
+    private fun relayout() {
+        val column = root ?: return
+        val p = params ?: return
+        if (column.parent == null) return
+        column.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        place(p, column.measuredWidth, column.measuredHeight)
+        windows.updateViewLayout(column, p)
+    }
+
+    private fun bob(media: View) {
+        if (!store.getBoolean("bob", true)) {
+            animator?.cancel()
+            animator = null
+            media.translationY = 0f
+        } else if (animator == null) {
+            animator = ObjectAnimator.ofFloat(media, View.TRANSLATION_Y, -dp(6).toFloat(), dp(6).toFloat()).apply {
+                duration = 1200
+                repeatCount = ValueAnimator.INFINITE
+                repeatMode = ValueAnimator.REVERSE
+                start()
+            }
+        }
+    }
+
+    /** जगह 0..1 में, सीधे और आड़े की अलग */
+    private fun place(p: WindowManager.LayoutParams, width: Int, height: Int) {
+        val key = orientationKey()
+        p.x = ((screen().width() - width).coerceAtLeast(0) * store.getFloat("posX$key", 0.03f)).toInt()
+        p.y = ((screen().height() - height).coerceAtLeast(0) * store.getFloat("posY$key", 0.25f)).toInt()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun drag(view: View, p: WindowManager.LayoutParams) {
+        var startX = 0
+        var startY = 0
+        var touchX = 0f
+        var touchY = 0f
+        view.setOnTouchListener { v, e ->
+            val maxX = (screen().width() - v.width).coerceAtLeast(1)
+            val maxY = (screen().height() - v.height).coerceAtLeast(1)
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    startX = p.x; startY = p.y; touchX = e.rawX; touchY = e.rawY
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    p.x = (startX + e.rawX - touchX).toInt().coerceIn(0, maxX)
+                    p.y = (startY + e.rawY - touchY).toInt().coerceIn(0, maxY)
+                    windows.updateViewLayout(v, p)
+                }
+                MotionEvent.ACTION_UP -> {
+                    val key = orientationKey()
+                    store.edit().putFloat("posX$key", p.x.toFloat() / maxX)
+                        .putFloat("posY$key", p.y.toFloat() / maxY).apply()
+                }
+            }
+            true
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        main.postDelayed({ refresh() }, 300)
+    }
+
+    override fun onDestroy() {
+        if (running) {
+            running = false
+            store.unregisterOnSharedPreferenceChangeListener(listener)
+            extras.store.unregisterOnSharedPreferenceChangeListener(waitListener)
+        }
+        main.removeCallbacksAndMessages(null)
+        remove()
+        speech?.shutdown()
+        speech = null
+        super.onDestroy()
+    }
+
+    companion object {
+        @Volatile var running = false
+        @Volatile var status = ""
+        const val START = "start"
+        const val STOP = "stop"
+        const val TEST = "test"
+        const val LOCK = "lock"
+        val COLORS = intArrayOf(
+            Color.WHITE, 0xFFFFD60A.toInt(), 0xFFFF2D55.toInt(), 0xFF34E07A.toInt(), 0xFF3FD0FF.toInt(),
+        )
+        private const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+    }
+}

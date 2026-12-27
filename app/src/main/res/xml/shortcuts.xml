@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="character_toggle"
+        android:enabled="true"
+        android:icon="@drawable/ic_logo"
+        android:shortcutShortLabel="@string/shortcut_toggle"
+        android:shortcutLongLabel="@string/shortcut_toggle">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.rajan03jha.rjgamer"
+            android:targetClass="com.rajan03jha.rjgamer.CharToggleActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="character_edit"
+        android:enabled="true"
+        android:icon="@drawable/ic_logo"
+        android:shortcutShortLabel="@string/shortcut_edit"
+        android:shortcutLongLabel="@string/shortcut_edit">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="com.rajan03jha.rjgamer"
+            android:targetClass="com.rajan03jha.rjgamer.CharActivity" />
+    </shortcut>
+</shortcuts>

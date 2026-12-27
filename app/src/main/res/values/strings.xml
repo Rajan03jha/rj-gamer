@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="shortcut_toggle">कैरेक्टर चालू/बंद</string>
+    <string name="shortcut_edit">कैरेक्टर बदलें</string>
+</resources>
