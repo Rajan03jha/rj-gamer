@@ -68,8 +68,8 @@ class KeyVideoView(
                 isLooping = true
                 setOnVideoSizeChangedListener { _, w, h ->
                     if (w > 0 && h > 0) {
-                        videoWidth = w
-                        videoHeight = h
+                        this@KeyVideoView.videoWidth = w
+                        this@KeyVideoView.videoHeight = h
                         onSize(w, h)
                     }
                 }

@@ -78,7 +78,7 @@ class CharActivity : Activity() {
         text("दोनों कैरेक्टर का रूप", 20f)
         text("आकार", 14f)
         spinner(listOf("जैसा है", "गोल", "गोल कोने"), "shape", 0)
-        text("साइज़", 14f)
+        text("साइज़ (स्क्रीन पर कोने का ⤡ खींचकर भी बदल सकते हैं)", 14f)
         seek(12, 70, "size", 28)
         toggle("हल्के से ऊपर-नीचे तैरे", "bob", true)
         text("कब दिखे", 14f)

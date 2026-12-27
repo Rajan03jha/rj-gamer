@@ -23,6 +23,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.speech.tts.TextToSpeech
+import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -44,11 +45,14 @@ class CharService : Service() {
 
     private var root: LinearLayout? = null
     private var holder: FrameLayout? = null
+    /** कोने का ⤡: खींचकर बड़ा-छोटा */
+    private var handle: TextView? = null
     private var label: TextView? = null
     private var params: WindowManager.LayoutParams? = null
     private var animator: ObjectAnimator? = null
     private var signature = ""
     private var aspect = 1f
+    private var currentWidth = 0
     private var fetching = false
     private val queue = ArrayDeque<String>()
     /** अभी alert में दिख रहा नाम */
@@ -227,7 +231,23 @@ class CharService : Service() {
             maxLines = 2
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }
-        column.addView(media)
+        val grip = TextView(this).apply {
+            text = "⤡"
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xAA000000.toInt())
+            }
+        }
+        val stack = FrameLayout(this).apply {
+            clipChildren = false
+            addView(media, FrameLayout.LayoutParams(-2, -2))
+            addView(grip, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.END))
+        }
+        column.clipChildren = false
+        column.addView(stack, LinearLayout.LayoutParams(-2, -2))
         column.addView(name, LinearLayout.LayoutParams(-2, -2))
         val p = WindowManager.LayoutParams(
             -2, -2, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, BASE_FLAGS, PixelFormat.TRANSLUCENT,
@@ -237,6 +257,8 @@ class CharService : Service() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         drag(column, p)
+        resize(grip, p)
+        handle = grip
         root = column
         holder = media
         label = name
@@ -251,6 +273,7 @@ class CharService : Service() {
         root?.let { runCatching { windows.removeViewImmediate(it) } }
         root = null
         holder = null
+        handle = null
         label = null
         params = null
     }
@@ -270,6 +293,7 @@ class CharService : Service() {
         val short = minOf(screen().width(), screen().height())
         val width = short * store.getInt("size", 28) / 100
         buildMedia(media, width, if (alert != null) THANKS else "")
+        applySize(width)
 
         val current = alert
         val last = if (store.getBoolean("showLast", false)) store.getString("lastName", "").orEmpty() else ""
@@ -293,6 +317,7 @@ class CharService : Service() {
 
         bob(media)
         val locked = store.getBoolean("locked", false)
+        handle?.visibility = if (locked) View.GONE else View.VISIBLE
         var flags = BASE_FLAGS or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
         if (locked) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         p.flags = flags
@@ -312,7 +337,7 @@ class CharService : Service() {
         val sound = slot == THANKS && store.getBoolean("videoSound", false)
         val fallback = if (slot == THANKS) "🙏" else "🤖"
         val emoji = store.getString("emoji$slot", fallback).orEmpty().ifBlank { fallback }
-        val wanted = "$slot/$type/$shape/$green/$sound/$emoji/$width/${store.getLong("media$slot", 0)}"
+        val wanted = "$slot/$type/$shape/$green/$sound/$emoji/${store.getLong("media$slot", 0)}"
         if (wanted == signature) return
         signature = wanted
         media.removeAllViews()
@@ -321,10 +346,12 @@ class CharService : Service() {
             CHAR_VIDEO -> {
                 lateinit var video: KeyVideoView
                 video = KeyVideoView(this, file, green, shape, sound, { w, h ->
-                    if (shape != 1 && video.parent === media) {
+                    if (video.parent === media) {
                         aspect = w.toFloat() / h
-                        video.layoutParams = FrameLayout.LayoutParams(width, (width / aspect).toInt())
-                        main.post { relayout() }
+                        main.post {
+                            applySize(currentWidth)
+                            relayout()
+                        }
                     }
                 }, { status = "⚠️ यह वीडियो नहीं चला, दूसरा चुनें" })
                 media.addView(video, FrameLayout.LayoutParams(width, width))
@@ -356,8 +383,7 @@ class CharService : Service() {
                         }
                     }
                 }
-                val height = if (shape == 1) width else (width / aspect).toInt()
-                media.addView(view, FrameLayout.LayoutParams(width, height))
+                media.addView(view, FrameLayout.LayoutParams(width, width))
                 (picture as? AnimatedImageDrawable)?.apply {
                     repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                     start()
@@ -367,9 +393,53 @@ class CharService : Service() {
                 text = emoji
                 gravity = Gravity.CENTER
                 setTextColor(Color.WHITE)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, width * 0.7f)
             }, FrameLayout.LayoutParams(width, width))
         }
+    }
+
+    /** कैरेक्टर को दोबारा बनाए बिना नया साइज़, ताकि वीडियो न रुके */
+    private fun applySize(width: Int) {
+        currentWidth = width
+        val child = holder?.getChildAt(0) ?: return
+        val height = if (store.getInt("shape", 0) == 1) width else (width / aspect).toInt()
+        if (child is TextView) child.setTextSize(TypedValue.COMPLEX_UNIT_PX, width * 0.7f)
+        val old = child.layoutParams
+        if (old.width != width || old.height != height) child.layoutParams = FrameLayout.LayoutParams(width, height)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun resize(grip: View, p: WindowManager.LayoutParams) {
+        var touchX = 0f
+        var touchY = 0f
+        var startWidth = 0
+        var percent = 0
+        grip.setOnTouchListener { _, e ->
+            val short = minOf(screen().width(), screen().height())
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    touchX = e.rawX; touchY = e.rawY; startWidth = currentWidth
+                    percent = store.getInt("size", 28)
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val grow = ((e.rawX - touchX) + (e.rawY - touchY)) / 2
+                    percent = ((startWidth + grow) * 100 / short).toInt().coerceIn(12, 70)
+                    applySize(short * percent / 100)
+                    val column = root ?: return@setOnTouchListener true
+                    windows.updateViewLayout(column, p) // ऊपर-बायाँ कोना वहीं रहे
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    savePlace(p)
+                    store.edit().putInt("size", percent).apply()
+                }
+            }
+            true
+        }
+    }
+
+    private fun savePlace(p: WindowManager.LayoutParams) {
+        val key = orientationKey()
+        store.edit().putFloat("posX$key", p.x.toFloat() / screen().width())
+            .putFloat("posY$key", p.y.toFloat() / screen().height()).apply()
     }
 
     private fun relayout() {
@@ -396,11 +466,13 @@ class CharService : Service() {
         }
     }
 
-    /** जगह 0..1 में, सीधे और आड़े की अलग */
+    /** ऊपर-बायाँ कोना स्क्रीन के अनुपात में, सीधे और आड़े का अलग */
     private fun place(p: WindowManager.LayoutParams, width: Int, height: Int) {
         val key = orientationKey()
-        p.x = ((screen().width() - width).coerceAtLeast(0) * store.getFloat("posX$key", 0.03f)).toInt()
-        p.y = ((screen().height() - height).coerceAtLeast(0) * store.getFloat("posY$key", 0.25f)).toInt()
+        p.x = (screen().width() * store.getFloat("posX$key", 0.03f)).toInt()
+            .coerceIn(0, (screen().width() - width).coerceAtLeast(0))
+        p.y = (screen().height() * store.getFloat("posY$key", 0.25f)).toInt()
+            .coerceIn(0, (screen().height() - height).coerceAtLeast(0))
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -421,11 +493,7 @@ class CharService : Service() {
                     p.y = (startY + e.rawY - touchY).toInt().coerceIn(0, maxY)
                     windows.updateViewLayout(v, p)
                 }
-                MotionEvent.ACTION_UP -> {
-                    val key = orientationKey()
-                    store.edit().putFloat("posX$key", p.x.toFloat() / maxX)
-                        .putFloat("posY$key", p.y.toFloat() / maxY).apply()
-                }
+                MotionEvent.ACTION_UP -> savePlace(p)
             }
             true
         }
