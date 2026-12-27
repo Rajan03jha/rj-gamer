@@ -102,7 +102,7 @@ class CounterView(context: Context) : View(context) {
     }
 }
 
-/** फ़ोन पर पूरी स्क्रीन वाली "इंतज़ार करें" स्क्रीन */
+/** फ़ोन पर "इंतज़ार करें" वाला डिब्बा */
 class WaitView(context: Context) : View(context) {
     private val prefs = Extras(context)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }

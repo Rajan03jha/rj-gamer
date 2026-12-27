@@ -20,6 +20,7 @@ val WAIT_TEMPLATES = listOf(
     WaitTemplate("📞 फ़ोन कॉल", "📞", "ON A CALL", "फ़ोन पर हूँ, अभी वापस आता हूँ • Be right back", 0xFF3B0A14.toInt(), 0xFFC2334D.toInt()),
     WaitTemplate("☕ छोटा ब्रेक", "☕", "SHORT BREAK", "थोड़ी देर में वापस • Back in a few minutes", 0xFF2B1605.toInt(), 0xFFB5651D.toInt()),
     WaitTemplate("⏳ लाइव शुरू होने वाला है", "⏳", "STARTING SOON", "जुड़े रहिए • Stay tuned", 0xFF07210F.toInt(), 0xFF1F9D55.toInt()),
+    WaitTemplate("🍽️ लंबा ब्रेक", "🍽️", "LONG BREAK", "थोड़ा लंबा ब्रेक, जल्द लौटूँगा • Back soon", 0xFF10163A.toInt(), 0xFF3949AB.toInt()),
 )
 
 val COUNTER_STYLES = listOf("सादा", "नियॉन चमक", "दो रंग ग्रेडिएंट", "आउटलाइन", "3D")

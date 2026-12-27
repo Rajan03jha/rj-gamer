@@ -93,9 +93,17 @@ class GameMenu(private val service: Context) {
         button("✏️ browser source एडिट करें") { edit(WEB_CHAT) }
 
         section("⏸ वेटिंग / ब्रेक")
-        row("वेटिंग स्क्रीन", prefs.waiting) {
-            prefs.set("waiting", it)
-            if (it) close()
+        WAIT_TEMPLATES.forEachIndexed { i, template ->
+            val active = prefs.waiting && prefs.template == i
+            button(if (active) "✅ ${template.name} (चालू)" else template.name) {
+                prefs.set("template", i)
+                prefs.set("waiting", true)
+                close()
+            }
+        }
+        if (prefs.waiting) button("▶ वेटिंग हटाएँ") {
+            prefs.set("waiting", false)
+            close()
         }
 
         if (StreamService.running) {

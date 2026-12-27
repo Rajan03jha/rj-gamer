@@ -11,8 +11,8 @@ android {
         applicationId = "com.rajan03jha.rjgamer"
         minSdk = 34          // Android 14: single-app screen sharing (privacy)
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.12"
+        versionCode = 14
+        versionName = "1.13"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 

@@ -27,7 +27,6 @@ import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.TextView
 import kotlin.concurrent.thread
@@ -194,7 +193,8 @@ class ExtrasService : Service() {
         if (key == "video" || key == "apiKey" || key == "chatOn") restartChat(1500)
         val moving = key?.startsWith("counterX") == true || key?.startsWith("button") == true ||
             key?.startsWith("chatX") == true || key?.startsWith("chatY") == true ||
-            key?.startsWith("webchatX") == true || key?.startsWith("webchatY") == true
+            key?.startsWith("webchatX") == true || key?.startsWith("webchatY") == true ||
+            key?.startsWith("waitBox") == true
         if (!moving) refresh()
     }
 
@@ -396,8 +396,6 @@ class ExtrasService : Service() {
             drag(view, p, "button", 0.98f, 0.45f, { menu.toggle() })
             button = view
         }
-        // वेटिंग स्क्रीन पर बड़ा बटन पहले से है
-        view.visibility = if (cover != null) View.GONE else View.VISIBLE
         view.text = "☰"
         view.background = GradientDrawable().apply {
             shape = GradientDrawable.OVAL
@@ -408,28 +406,20 @@ class ExtrasService : Service() {
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
     }
 
+    /** वेटिंग का छोटा डिब्बा: उंगली से खिसकाएँ, ⤡ या दो उंगली से छोटा-बड़ा */
     private fun showCover(show: Boolean) {
         if (!show) {
             cover?.let { runCatching { windows.removeViewImmediate(it) } }
             cover = null
             return
         }
-        val view = cover ?: FrameLayout(this).apply {
-            addView(WaitView(context))
-            addView(
-                Button(context).apply {
-                    text = "▶ LIVE पर वापस"
-                    textSize = 20f
-                    isAllCaps = false
-                    setOnClickListener { prefs.set("waiting", false) }
-                },
-                FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                    bottomMargin = screen().height() / 10
-                },
-            )
-        }
-        val p = params(screen().width(), screen().height())
-        p.format = PixelFormat.OPAQUE
+        val view = cover ?: createWaitBox()
+        val p = view.layoutParams as WindowManager.LayoutParams
+        val key = orientationKey()
+        val land = key == "Land"
+        p.width = (screen().width() * prefs.float("waitBoxW$key", if (land) 0.4f else 0.65f)).toInt()
+        p.height = (screen().height() * prefs.float("waitBoxH$key", if (land) 0.4f else 0.22f)).toInt()
+        place(p, "waitBox", 0.5f, 0.4f)
         if (view.parent == null) {
             windows.addView(view, p)
             cover = view
@@ -437,6 +427,89 @@ class ExtrasService : Service() {
             windows.updateViewLayout(view, p)
             (view as FrameLayout).getChildAt(0).invalidate()
         }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createWaitBox(): View {
+        val density = resources.displayMetrics.density
+        val box = FrameLayout(this)
+        val p = params(1, 1)
+        box.layoutParams = p
+        val art = WaitView(this)
+        box.addView(art)
+        fun corner(label: String, gravity: Int) = TextView(this).apply {
+            text = label
+            textSize = 16f
+            this.gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setBackgroundColor(0x99000000.toInt())
+            val size = (34 * density).toInt()
+            box.addView(this, FrameLayout.LayoutParams(size, size, gravity))
+        }
+        corner("✖", Gravity.TOP or Gravity.END).setOnClickListener { prefs.set("waiting", false) }
+        val grip = corner("⤡", Gravity.BOTTOM or Gravity.END)
+
+        var startX = 0
+        var startY = 0
+        var startW = 0
+        var startH = 0
+        var touchX = 0f
+        var touchY = 0f
+        var pinched = false
+        fun resize(width: Int, height: Int) {
+            val least = (90 * density).toInt()
+            p.width = width.coerceIn(least, screen().width())
+            p.height = height.coerceIn(least * 2 / 3, screen().height())
+            p.x = p.x.coerceIn(0, (screen().width() - p.width).coerceAtLeast(0))
+            p.y = p.y.coerceIn(0, (screen().height() - p.height).coerceAtLeast(0))
+            windows.updateViewLayout(box, p)
+        }
+        fun save() {
+            val key = orientationKey()
+            val maxX = (screen().width() - p.width).coerceAtLeast(1)
+            val maxY = (screen().height() - p.height).coerceAtLeast(1)
+            prefs.set("waitBoxW$key", p.width.toFloat() / screen().width())
+            prefs.set("waitBoxH$key", p.height.toFloat() / screen().height())
+            prefs.set("waitBoxX$key", p.x.toFloat() / maxX)
+            prefs.set("waitBoxY$key", p.y.toFloat() / maxY)
+        }
+        fun start(e: MotionEvent) {
+            startX = p.x; startY = p.y; startW = p.width; startH = p.height
+            touchX = e.rawX; touchY = e.rawY
+        }
+        val pinch = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            override fun onScale(detector: ScaleGestureDetector): Boolean {
+                resize((p.width * detector.scaleFactor).toInt(), (p.height * detector.scaleFactor).toInt())
+                return true
+            }
+        })
+        art.setOnTouchListener { _, e ->
+            pinch.onTouchEvent(e)
+            if (e.pointerCount > 1) pinched = true
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    pinched = false
+                    start(e)
+                }
+                MotionEvent.ACTION_MOVE -> if (!pinched) {
+                    p.x = (startX + (e.rawX - touchX).toInt()).coerceIn(0, (screen().width() - p.width).coerceAtLeast(0))
+                    p.y = (startY + (e.rawY - touchY).toInt()).coerceIn(0, (screen().height() - p.height).coerceAtLeast(0))
+                    windows.updateViewLayout(box, p)
+                }
+                MotionEvent.ACTION_UP -> save()
+            }
+            true
+        }
+        grip.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> start(e)
+                MotionEvent.ACTION_MOVE ->
+                    resize(startW + (e.rawX - touchX).toInt(), startH + (e.rawY - touchY).toInt())
+                MotionEvent.ACTION_UP -> save()
+            }
+            true
+        }
+        return box
     }
 
     /** जगह 0..1 में, सीधे और आड़े की अलग */
