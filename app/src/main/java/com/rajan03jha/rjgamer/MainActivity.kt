@@ -161,6 +161,7 @@ class MainActivity : Activity() {
             prefs.newKey()
             showLinks()
         }
+        button("ℹ️ About / Licenses") { showAbout() }
     }
 
     override fun onResume() {
@@ -291,6 +292,16 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             toast("यह तस्वीर नहीं खुली, दूसरी चुनें")
         }
+    }
+
+    private fun showAbout() {
+        val web = android.webkit.WebView(this)
+        web.loadUrl("file:///android_asset/licenses.html")
+        AlertDialog.Builder(this)
+            .setView(web)
+            .setPositiveButton("बंद करें", null)
+            .setOnDismissListener { web.destroy() }
+            .show()
     }
 
     private fun <T : View> add(view: T): T {
