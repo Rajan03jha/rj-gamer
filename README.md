@@ -1,6 +1,7 @@
 <p align="center"><img src="docs/logo.svg" width="140" alt="RJ Gamer logo"></p>
 <h1 align="center">RJ Gamer</h1>
 <p align="center">Made by gamer <b>RAJAN03JHA</b></p>
+<p align="center"><a href="https://github.com/Rajan03jha/rj-gamer/releases"><img src="https://img.shields.io/github/downloads/Rajan03jha/rj-gamer/total?label=Downloads&color=e8590c" alt="Total downloads"></a></p>
 
 फ़ोन का **सिर्फ़ गेम** लैपटॉप / OBS पर लाइव दिखाएँ, साथ में फ़ोन का फेस कैम। कोई क्लाउड नहीं, कोई अकाउंट नहीं।
 *Stream only your game (not notifications or calls) from an Android phone to OBS, with a phone face cam.*
