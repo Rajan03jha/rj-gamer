@@ -2,6 +2,8 @@ package com.rajan03jha.rjgamer
 
 import java.io.BufferedInputStream
 import java.io.InputStream
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -35,10 +37,19 @@ class WebServer(
         Thread {
             while (!s.isClosed) {
                 val client = runCatching { s.accept() }.getOrNull() ?: continue
+                // मोबाइल डेटा / इंटरनेट से आए कनेक्शन तुरंत बंद
+                if (!isLocal(client.inetAddress)) {
+                    runCatching { client.close() }
+                    continue
+                }
                 pool.execute { runCatching { client.use(::handle) } }
             }
         }.start()
     }
+
+    /** सिर्फ़ इसी फ़ोन या लोकल नेटवर्क (Wi-Fi, hotspot, USB) का पता */
+    private fun isLocal(a: InetAddress) = a.isLoopbackAddress || a.isSiteLocalAddress || a.isLinkLocalAddress ||
+        (a is Inet6Address && (a.address[0].toInt() and 0xFE) == 0xFC)
 
     fun stop() {
         runCatching { server?.close() }

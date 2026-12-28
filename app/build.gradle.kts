@@ -16,6 +16,11 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
+    // public APK में USB debugging से ऐप का निजी डेटा न पढ़ा जा सके
+    buildTypes {
+        getByName("debug") { isDebuggable = false }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
