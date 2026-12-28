@@ -1,6 +1,7 @@
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    id("com.google.gms.google-services")
 }
 
 android {
@@ -11,8 +12,8 @@ android {
         applicationId = "com.rajan03jha.rjgamer"
         minSdk = 34          // Android 14: single-app screen sharing (privacy)
         targetSdk = 34
-        versionCode = 14
-        versionName = "1.13"
+        versionCode = 15
+        versionName = "1.14"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -31,4 +32,7 @@ android {
 dependencies {
     // Google WebRTC, prebuilt by LiveKit (BSD licence)
     implementation("io.github.webrtc-sdk:android-prefixed:150.7871.10")
+    // वैकल्पिक इस्तेमाल की गिनती (user की हाँ के बाद ही)
+    implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
+    implementation("com.google.firebase:firebase-analytics")
 }

@@ -27,6 +27,7 @@ import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import com.google.firebase.analytics.FirebaseAnalytics
 import java.net.Inet4Address
 import java.net.NetworkInterface
 
@@ -161,7 +162,29 @@ class MainActivity : Activity() {
             prefs.newKey()
             showLinks()
         }
+        button("📊 इस्तेमाल की गिनती (चालू / बंद)") { askStats() }
         button("ℹ️ About / Licenses") { showAbout() }
+        if (!getSharedPreferences("stats", MODE_PRIVATE).contains("allowed")) askStats()
+    }
+
+    private fun askStats() {
+        val store = getSharedPreferences("stats", MODE_PRIVATE)
+        fun choose(allowed: Boolean) {
+            store.edit().putBoolean("allowed", allowed).apply()
+            FirebaseAnalytics.getInstance(this).setAnalyticsCollectionEnabled(allowed)
+            toast(if (allowed) "गिनती चालू" else "गिनती बंद")
+        }
+        AlertDialog.Builder(this)
+            .setTitle("📊 इस्तेमाल की गिनती / Usage statistics")
+            .setMessage(
+                "क्या RJ Gamer यह गिन सकता है कि ऐप किस देश और इलाके में इस्तेमाल हो रहा है? " +
+                    "Google Firebase Analytics को ऐप के इस्तेमाल और फ़ोन के मॉडल जैसी जानकारी जाएगी। " +
+                    "नाम, नंबर, GPS लोकेशन, स्क्रीन या आवाज़ नहीं।\n\n" +
+                    "Allow anonymous usage statistics (country/region, device model, app usage) via Google Firebase?"
+            )
+            .setPositiveButton("हाँ / Allow") { _, _ -> choose(true) }
+            .setNegativeButton("नहीं / No") { _, _ -> choose(false) }
+            .show()
     }
 
     override fun onResume() {

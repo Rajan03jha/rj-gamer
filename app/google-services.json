@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "214288076761",
+    "project_id": "rj-gamer-7f694",
+    "storage_bucket": "rj-gamer-7f694.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:214288076761:android:9ff786380541865e3513c8",
+        "android_client_info": {
+          "package_name": "com.rajan03jha.rjgamer"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB8aTWnnNWO3lJYVeb5N3lXnpCYfEmtuOo"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

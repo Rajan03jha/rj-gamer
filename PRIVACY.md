@@ -3,7 +3,7 @@
 Developer: **RAJAN03JHA** · Effective: 28 December 2026
 
 ## हिंदी
-**हम आपका कोई डेटा इकट्ठा नहीं करते।** ऐप में कोई अकाउंट, विज्ञापन, analytics या हमारा सर्वर नहीं है।
+ऐप में कोई अकाउंट, विज्ञापन या हमारा सर्वर नहीं है। **इस्तेमाल की गिनती वैकल्पिक है (v1.14 से):** आप "हाँ" कहें तभी Google Firebase Analytics चालू होता है। तब ऐप इंस्टॉल का एक random ID, ऐप खुलने और इस्तेमाल के events, ऐप का version, फ़ोन का मॉडल, Android version, भाषा और अंदाज़न देश/इलाका (IP address से) Google को जाते हैं। विज्ञापन ID, GPS लोकेशन, नाम, नंबर, स्क्रीन या आवाज़ नहीं भेजी जाती। डेवलपर को Firebase में कुल आँकड़े दिखते हैं। ऐप के "📊 इस्तेमाल की गिनती" बटन से कभी भी बंद कर सकते हैं। [Firebase privacy](https://firebase.google.com/support/privacy)।
 
 | चीज़ | क्यों | कहाँ जाती है |
 |---|---|---|
@@ -42,7 +42,7 @@ Logout removes the token from the phone; revoke access at the link above. Clear 
 
 **Subscriber counter (only if you turn it on):** the YouTube option sends the channel name and your API key to Google every 30 seconds; the browser source option loads the link you enter, under that site's policy. Live comments (optional) send your video ID and API key to Google; messages are shown on screen and not saved.
 
-**We (the developer) collect no data.** No accounts, ads, analytics or developer servers. The selected app's screen, game/media audio, microphone and (optionally) front camera are sent only over your local network to your own computer. Nothing is recorded. Settings, the link key, images or videos you pick, any API credentials you enter and in-app browser cookies are stored on the phone. Calls are detected from the phone's audio mode alone (no call logs, numbers, contacts or messages are read), and the mic is muted during a call. Media is encrypted (DTLS-SRTP); signalling is plain HTTP, so use only a trusted network. Choose "a single app", never "entire screen". Whatever you stream onward through OBS is covered by that platform's policy.
+**Optional usage statistics (from v1.14):** only if you tap Allow, Google Firebase Analytics receives a random app-instance ID, app usage events, app version, device model, Android version, language and approximate country/region (derived from IP address). No advertising ID, GPS location, name, number, screen or audio. The developer sees aggregate reports. Turn it off any time with the "📊" button in the app. No accounts, ads or developer servers. The selected app's screen, game/media audio, microphone and (optionally) front camera are sent only over your local network to your own computer. Nothing is recorded. Settings, the link key, images or videos you pick, any API credentials you enter and in-app browser cookies are stored on the phone. Calls are detected from the phone's audio mode alone (no call logs, numbers, contacts or messages are read), and the mic is muted during a call. Media is encrypted (DTLS-SRTP); signalling is plain HTTP, so use only a trusted network. Choose "a single app", never "entire screen". Whatever you stream onward through OBS is covered by that platform's policy.
 
 Questions: open an issue on this GitHub repository.
 
