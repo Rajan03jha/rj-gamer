@@ -33,6 +33,6 @@ dependencies {
     // Google WebRTC, prebuilt by LiveKit (BSD licence)
     implementation("io.github.webrtc-sdk:android-prefixed:150.7871.10")
     // वैकल्पिक इस्तेमाल की गिनती (user की हाँ के बाद ही)
-    implementation(platform("com.google.firebase:firebase-bom:35.1.0"))
+    implementation(platform("com.google.firebase:firebase-bom:34.0.0"))
     implementation("com.google.firebase:firebase-analytics")
 }
