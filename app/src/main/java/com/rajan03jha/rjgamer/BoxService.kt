@@ -1,6 +1,5 @@
 package com.rajan03jha.rjgamer
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,7 +10,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -21,10 +19,9 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import java.io.File
@@ -37,7 +34,11 @@ class BoxService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: SharedPreferences
     private lateinit var windows: WindowManager
-    private var box: LinearLayout? = null
+    private var box: FrameLayout? = null
+    private var column: LinearLayout? = null
+    private var holder: FrameLayout? = null
+    private var grip: View? = null
+    private var aspect = 1f
     private var imageVersion = -1L
     private var started = false
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -96,34 +97,76 @@ class BoxService : Service() {
             .build()
     }
 
+    private fun orientationKey(): String {
+        val screen = windows.maximumWindowMetrics.bounds
+        return if (screen.width() > screen.height()) "Land" else "Port"
+    }
+
+    private fun create(): FrameLayout {
+        val inner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (8 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        val media = FrameLayout(this)
+        inner.addView(label(16f), LinearLayout.LayoutParams(-1, -2))
+        inner.addView(media, LinearLayout.LayoutParams(-1, 1))
+        inner.addView(label(14f), LinearLayout.LayoutParams(-1, -2))
+        val corner = cornerButton(this, "⤡")
+        val view = FrameLayout(this).apply {
+            addView(inner, FrameLayout.LayoutParams(-1, -2))
+            addView(corner, cornerParams(context, Gravity.BOTTOM or Gravity.END))
+        }
+        val p = WindowManager.LayoutParams(
+            1, 1, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, BASE_FLAGS, PixelFormat.TRANSLUCENT,
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        }
+        view.layoutParams = p
+        floatingTouch(
+            view, corner, windows, p, { locked() }, { prefs.getInt("width", 40) },
+            { prefs.edit().putInt("width", it).apply() },
+        ) { x, y ->
+            val key = orientationKey()
+            prefs.edit().putFloat("x$key", x).putFloat("y$key", y).apply()
+        }
+        box = view
+        column = inner
+        holder = media
+        grip = corner
+        imageVersion = -1L
+        return view
+    }
+
     private fun label(size: Float) = TextView(this).apply {
         gravity = Gravity.CENTER
         typeface = Typeface.DEFAULT_BOLD
         textSize = size
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun refresh() {
         if (!started) return
         val version = prefs.getLong("image", 0L)
-        val view = box ?: LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (8 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad, pad, pad)
-            addView(label(16f), LinearLayout.LayoutParams(-1, -2))
-            addView(ImageView(context).apply { adjustViewBounds = true }, LinearLayout.LayoutParams(-1, -2))
-            addView(label(14f), LinearLayout.LayoutParams(-1, -2))
-            box = this
-            imageVersion = -1L
-        }
-        val top = view.getChildAt(0) as TextView
-        val image = view.getChildAt(1) as ImageView
-        val bottom = view.getChildAt(2) as TextView
+        val view = box ?: create()
+        val inner = column ?: return
+        val media = holder ?: return
+        val top = inner.getChildAt(0) as TextView
+        val bottom = inner.getChildAt(2) as TextView
         if (version != imageVersion) {
             imageVersion = version
-            image.setImageBitmap(if (version == 0L) null else BitmapFactory.decodeFile(boxImage(this).path))
+            media.removeAllViews()
+            aspect = 1f
+            if (version != 0L) {
+                mediaView(this, boxImage(this), prefs.getBoolean("video", false)) {
+                    if (aspect != it) {
+                        aspect = it
+                        main.post { refresh() }
+                    }
+                }?.let { media.addView(it, FrameLayout.LayoutParams(-1, -1)) }
+            }
         }
-        image.visibility = if (version == 0L) View.GONE else View.VISIBLE
+        media.visibility = if (media.childCount == 0) View.GONE else View.VISIBLE
         val background = prefs.getInt("background", 0)
         val color = if (background == 0) Color.BLACK else Color.WHITE
         for ((view2, key, fallback) in listOf(Triple(top, "top", "SUPPORT • SCAN करें"), Triple(bottom, "bottom", ""))) {
@@ -132,13 +175,19 @@ class BoxService : Service() {
             view2.setShadowLayer(if (background == 2) 8f else 0f, 0f, 0f, Color.BLACK)
             view2.visibility = if (view2.text.isEmpty()) View.GONE else View.VISIBLE
         }
-        view.background = GradientDrawable().apply {
+        inner.background = GradientDrawable().apply {
             cornerRadius = 24f
             setColor(listOf(Color.WHITE, 0xEE101426.toInt(), Color.TRANSPARENT)[background])
         }
 
         val screen = windows.maximumWindowMetrics.bounds
         val width = minOf(screen.width(), screen.height()) * prefs.getInt("width", 40) / 100
+        val innerWidth = (width - inner.paddingLeft - inner.paddingRight).coerceAtLeast(1)
+        val mediaHeight = (innerWidth / aspect).toInt().coerceIn(1, screen.height() * 3 / 4)
+        if (media.layoutParams.height != mediaHeight) {
+            media.layoutParams = LinearLayout.LayoutParams(-1, mediaHeight)
+        }
+        grip?.visibility = if (locked()) View.GONE else View.VISIBLE
         view.measure(
             View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(screen.height(), View.MeasureSpec.AT_MOST),
@@ -150,7 +199,7 @@ class BoxService : Service() {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         p.width = width
-        p.height = view.measuredHeight
+        p.height = minOf(view.measuredHeight, screen.height())
         val key = if (screen.width() > screen.height()) "Land" else "Port"
         p.x = ((screen.width() - p.width).coerceAtLeast(0) * prefs.getFloat("x$key", 0.97f)).toInt()
         p.y = ((screen.height() - p.height).coerceAtLeast(0) * prefs.getFloat("y$key", 0.2f)).toInt()
@@ -159,31 +208,6 @@ class BoxService : Service() {
         p.flags = if (through) BASE_FLAGS or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else BASE_FLAGS
         p.alpha = if (through) 0.8f else 1f
 
-        var startX = 0
-        var startY = 0
-        var touchX = 0f
-        var touchY = 0f
-        var dragging = false
-        view.setOnTouchListener { v, e ->
-            val maxX = (windows.maximumWindowMetrics.bounds.width() - p.width).coerceAtLeast(0)
-            val maxY = (windows.maximumWindowMetrics.bounds.height() - p.height).coerceAtLeast(0)
-            when (e.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragging = !locked()
-                    startX = p.x; startY = p.y; touchX = e.rawX; touchY = e.rawY
-                }
-                MotionEvent.ACTION_MOVE -> if (dragging) {
-                    p.x = (startX + (e.rawX - touchX).toInt()).coerceIn(0, maxX)
-                    p.y = (startY + (e.rawY - touchY).toInt()).coerceIn(0, maxY)
-                    windows.updateViewLayout(v, p)
-                }
-                MotionEvent.ACTION_UP -> if (dragging) prefs.edit()
-                    .putFloat("x$key", if (maxX == 0) 0f else p.x.toFloat() / maxX)
-                    .putFloat("y$key", if (maxY == 0) 0f else p.y.toFloat() / maxY)
-                    .apply()
-            }
-            true
-        }
         if (view.parent == null) windows.addView(view, p) else windows.updateViewLayout(view, p)
         getSystemService(NotificationManager::class.java).notify(5, notification())
     }
@@ -200,6 +224,8 @@ class BoxService : Service() {
         main.removeCallbacksAndMessages(null)
         box?.let { runCatching { windows.removeViewImmediate(it) } }
         box = null
+        column = null
+        holder = null
         super.onDestroy()
     }
 
@@ -210,6 +236,7 @@ class BoxService : Service() {
         @Volatile var running = false
         private const val BASE_FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
     }
 }

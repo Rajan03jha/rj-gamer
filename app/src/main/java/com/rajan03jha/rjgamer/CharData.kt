@@ -25,7 +25,8 @@ const val THANKS = "2"
 
 fun charFile(context: Context, slot: String = "") = File(context.filesDir, "character_media$slot")
 
-class Subscriber(val id: String, val name: String)
+/** id = channel + subscribe करने का समय, ताकि दोबारा subscribe करने वाला भी नया गिना जाए */
+class Subscriber(val id: String, val name: String, val at: String = "")
 
 /**
  * YouTube login ("TVs and Limited Input devices" OAuth client) और नए subscribers।
@@ -48,7 +49,7 @@ object YouTubeLogin {
         code = ""
         status = ""
         synchronized(this) { access = "" }
-        charStore(context).edit().remove("refresh").remove("seen").remove("lastName").apply()
+        charStore(context).edit().remove("refresh").remove("seen").remove("seen2").remove("lastName").apply()
     }
 
     private fun post(url: String, form: Map<String, String>): Pair<Int, JSONObject> {
@@ -133,7 +134,7 @@ object YouTubeLogin {
                     val problem = json?.optString("error").orEmpty()
                     when {
                         refresh.isNotEmpty() -> {
-                            charStore(app).edit().putString("refresh", refresh).remove("seen").apply()
+                            charStore(app).edit().putString("refresh", refresh).remove("seen").remove("seen2").apply()
                             code = ""
                             status = "✅ Login हो गया"
                         }
@@ -177,7 +178,7 @@ object YouTubeLogin {
     fun recent(context: Context): Result<List<Subscriber>> = runCatching {
         val c = URL(
             "https://www.googleapis.com/youtube/v3/subscriptions" +
-                "?part=subscriberSnippet&myRecentSubscribers=true&maxResults=50"
+                "?part=snippet,subscriberSnippet&myRecentSubscribers=true&maxResults=50"
         ).openConnection() as HttpURLConnection
         try {
             c.connectTimeout = 10_000
@@ -191,11 +192,13 @@ object YouTubeLogin {
             }
             val items = JSONObject(c.inputStream.bufferedReader().readText()).optJSONArray("items")
             (0 until (items?.length() ?: 0)).mapNotNull { i ->
-                val s = items!!.getJSONObject(i).optJSONObject("subscriberSnippet") ?: return@mapNotNull null
+                val item = items!!.getJSONObject(i)
+                val s = item.optJSONObject("subscriberSnippet") ?: return@mapNotNull null
+                val at = item.optJSONObject("snippet")?.optString("publishedAt").orEmpty()
                 val id = s.optString("channelId")
                 val name = s.optString("title")
-                if (id.isEmpty() || name.isEmpty()) null else Subscriber(id, name)
-            }
+                if (id.isEmpty() || name.isEmpty()) null else Subscriber("$id@$at", name, at)
+            }.sortedByDescending { it.at }
         } finally {
             c.disconnect()
         }

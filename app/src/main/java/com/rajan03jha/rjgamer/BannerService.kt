@@ -1,6 +1,5 @@
 package com.rajan03jha.rjgamer
 
-import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -10,7 +9,6 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
-import android.graphics.BitmapFactory
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.os.Handler
@@ -18,15 +16,20 @@ import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.ImageView
+import android.widget.FrameLayout
 import android.widget.TextView
 
 /** हर ऐप के ऊपर तैरते बैनर। लॉक होने पर हिलते नहीं और touch नीचे वाले ऐप को जाता है। */
 class BannerService : Service() {
-    private class Banner(val view: View, val params: WindowManager.LayoutParams, val image: Long)
+    private class Banner(
+        val view: FrameLayout, val content: View, val grip: View, val params: WindowManager.LayoutParams,
+        val image: Long,
+    ) {
+        /** फ़ोटो / वीडियो की चौड़ाई ÷ ऊँचाई; लिखावट में 0 */
+        var aspect = 0f
+    }
 
     private val main = Handler(Looper.getMainLooper())
     private val banners = arrayOfNulls<Banner>(2)
@@ -107,27 +110,37 @@ class BannerService : Service() {
         val width = minOf(screen.width(), screen.height()) * prefs.width(slot) / 100
 
         val view = banner.view
-        if (view is TextView) {
-            view.text = prefs.text(slot)
-            view.textSize = prefs.textSize(slot).toFloat()
-            view.setTextColor(BannerPrefs.TEXT_COLORS[prefs.textColor(slot)])
-            view.setBackgroundColor(BannerPrefs.BACKGROUNDS[prefs.background(slot)])
+        val content = banner.content
+        val height: Int
+        var boxWidth = width
+        if (content is TextView) {
+            content.text = prefs.text(slot)
+            content.textSize = prefs.textSize(slot).toFloat()
+            content.setTextColor(BannerPrefs.TEXT_COLORS[prefs.textColor(slot)])
+            content.setBackgroundColor(BannerPrefs.BACKGROUNDS[prefs.background(slot)])
+            content.measure(
+                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(screen.height() * 2 / 5, View.MeasureSpec.AT_MOST),
+            )
+            height = content.measuredHeight
+        } else {
+            val aspect = banner.aspect.takeIf { it > 0f } ?: (16f / 9f)
+            height = (width / aspect).toInt().coerceIn(1, screen.height())
+            boxWidth = minOf(width, (height * aspect).toInt().coerceAtLeast(1))
         }
-        view.measure(
-            View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(screen.height() * 2 / 5, View.MeasureSpec.AT_MOST),
-        )
+        banner.grip.visibility = if (prefs.locked) View.GONE else View.VISIBLE
 
         val p = banner.params
-        p.width = width
-        p.height = view.measuredHeight
+        p.width = boxWidth
+        p.height = height
         val (fx, fy) = prefs.position(slot, landscape())
         p.x = ((screen.width() - p.width).coerceAtLeast(0) * fx).toInt()
         p.y = ((screen.height() - p.height).coerceAtLeast(0) * fy).toInt()
         val base = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
-        p.flags = if (prefs.locked) base or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else base
+        val flags = base or WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
+        p.flags = if (prefs.locked) flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE else flags
         // Android 12+ नीचे वाले ऐप को touch तभी देता है जब ऊपर की खिड़की की opacity 0.8 या कम हो
         p.alpha = if (prefs.locked) 0.8f else 1f
 
@@ -135,23 +148,29 @@ class BannerService : Service() {
         else windows.addView(view, p)
     }
 
-    @SuppressLint("ClickableViewAccessibility")
     private fun create(slot: Int, image: Long): Banner {
-        val bitmap = if (image == 0L) null else BitmapFactory.decodeFile(prefs.imageFile(slot).path)
-        val view: View = if (bitmap != null) {
-            ImageView(this).apply {
-                setImageBitmap(bitmap)
-                adjustViewBounds = true
-                scaleType = ImageView.ScaleType.FIT_CENTER
+        var aspect = 0f
+        var made: Banner? = null
+        // पुरानी फ़ोटो भी इसी फ़ाइल में है
+        val media = if (image == 0L) null else mediaView(this, prefs.imageFile(slot), prefs.video(slot)) {
+            aspect = it
+            val current = made
+            if (current != null && current.aspect != it) {
+                current.aspect = it
+                main.post { if (started && banners[slot] === current) show(slot) }
             }
-        } else {
-            TextView(this).apply {
-                gravity = Gravity.CENTER
-                typeface = Typeface.DEFAULT_BOLD
-                maxLines = 3
-                val pad = (8 * resources.displayMetrics.density).toInt()
-                setPadding(pad, pad, pad, pad)
-            }
+        }
+        val content: View = media ?: TextView(this).apply {
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            maxLines = 3
+            val pad = (8 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        val grip = cornerButton(this, "⤡")
+        val view = FrameLayout(this).apply {
+            addView(content, FrameLayout.LayoutParams(-1, -1))
+            addView(grip, cornerParams(context, Gravity.BOTTOM or Gravity.END))
         }
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -160,35 +179,14 @@ class BannerService : Service() {
         )
         p.gravity = Gravity.TOP or Gravity.START
         p.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-
-        var startX = 0
-        var startY = 0
-        var touchX = 0f
-        var touchY = 0f
-        view.setOnTouchListener { v, e ->
-            if (!prefs.locked) {
-                val screen = windows.maximumWindowMetrics.bounds
-                val maxX = (screen.width() - p.width).coerceAtLeast(0)
-                val maxY = (screen.height() - p.height).coerceAtLeast(0)
-                when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startX = p.x; startY = p.y; touchX = e.rawX; touchY = e.rawY
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        p.x = (startX + (e.rawX - touchX).toInt()).coerceIn(0, maxX)
-                        p.y = (startY + (e.rawY - touchY).toInt()).coerceIn(0, maxY)
-                        windows.updateViewLayout(v, p)
-                    }
-                    MotionEvent.ACTION_UP -> prefs.savePosition(
-                        slot, landscape(),
-                        if (maxX == 0) 0.5f else p.x.toFloat() / maxX,
-                        if (maxY == 0) 0f else p.y.toFloat() / maxY,
-                    )
-                }
-            }
-            true
+        floatingTouch(
+            view, grip, windows, p, { prefs.locked }, { prefs.width(slot) }, { prefs.set("width$slot", it) },
+        ) { x, y -> prefs.savePosition(slot, landscape(), x, y) }
+        return Banner(view, content, grip, p, image).also {
+            it.aspect = aspect
+            made = it
+            banners[slot] = it
         }
-        return Banner(view, p, image).also { banners[slot] = it }
     }
 
     private fun remove(slot: Int) {

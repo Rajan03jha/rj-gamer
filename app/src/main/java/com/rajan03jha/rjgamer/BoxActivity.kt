@@ -5,8 +5,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -24,6 +22,7 @@ import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.concurrent.thread
 
 /** QR / पेमेंट बॉक्स की सेटिंग */
 class BoxActivity : Activity() {
@@ -49,14 +48,15 @@ class BoxActivity : Activity() {
 
         add(TextView(this).apply { text = "🔳 QR / पेमेंट बॉक्स"; textSize = 24f })
         add(TextView(this).apply {
-            text = "फ़ोटो चुनें → बॉक्स चालू करें → जगह पर रखें → लॉक करें। लाइव से पहले दूसरे फ़ोन से QR scan करके नाम जाँच लें।"
+            text = "फ़ोटो चुनें → बॉक्स चालू करें → जगह पर रखें → लॉक करें। साइज़: बॉक्स के कोने का ⤡ खींचें या दो उँगली से। लाइव से पहले दूसरे फ़ोन से QR scan करके नाम जाँच लें।"
         })
-        button("🖼 QR या कोई भी फ़ोटो चुनें") {
-            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+        button("🖼 QR, फ़ोटो, GIF या वीडियो चुनें") {
+            val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
             @Suppress("DEPRECATION")
             startActivityForResult(pick, 1)
         }
-        button("फ़ोटो हटाएँ") {
+        button("फ़ोटो / वीडियो हटाएँ") {
             boxImage(this).delete()
             prefs.edit().putLong("image", 0L).apply()
         }
@@ -112,19 +112,14 @@ class BoxActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK) return
-        try {
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val f = minOf(1f, 1600f / maxOf(info.size.width, info.size.height))
-                decoder.setTargetSize(
-                    maxOf(1, (info.size.width * f).toInt()), maxOf(1, (info.size.height * f).toInt())
-                )
+        toast("लग रहा है…")
+        thread {
+            val video = runCatching { saveMedia(this, uri, boxImage(this)) }.getOrNull()
+            runOnUiThread {
+                if (video == null) return@runOnUiThread toast("यह फ़ाइल नहीं खुली, दूसरी चुनें")
+                prefs.edit().putBoolean("video", video).putLong("image", System.currentTimeMillis()).apply()
+                toast("लग गया")
             }
-            boxImage(this).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            prefs.edit().putLong("image", System.currentTimeMillis()).apply()
-            toast("फ़ोटो लग गई")
-        } catch (e: Exception) {
-            toast("यह तस्वीर नहीं खुली, दूसरी चुनें")
         }
     }
 

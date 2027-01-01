@@ -115,12 +115,16 @@ class CamOnlyService : Service() {
                 bubble?.onFrame(frame)
             }
         })
-        camera.startCapture(640, 480, 30)
+        startCapture(camera)
 
         // ऐप में आकार / साइज़ / डिज़ाइन बदलते ही लागू
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == "cameraLocked") goForeground() // ऐप से लॉक बदला: notification भी बदले
             else if (key == "layout") bubble?.show(prefs.layout)
+            else if (key?.startsWith("big") == true) {
+                bubble?.show(prefs.layout)
+                if (key == "big") restartCapture()
+            }
         }
         prefsListener = listener
         getSharedPreferences("rj", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(listener)
@@ -137,11 +141,16 @@ class CamOnlyService : Service() {
         getSystemService(CameraManager::class.java).registerAvailabilityCallback(callback, main)
     }
 
+    /** बड़े कैमरे के लिए साफ़ तस्वीर */
+    private fun startCapture(camera: CameraVideoCapturer) {
+        if (prefs.big) camera.startCapture(1280, 720, 30) else camera.startCapture(640, 480, 30)
+    }
+
     private fun restartCapture() {
         val camera = capturer ?: return
         runCatching {
             camera.stopCapture()
-            camera.startCapture(640, 480, 30)
+            startCapture(camera)
         }.onFailure { Log.w("RJGamer", "camera restart", it) }
     }
 

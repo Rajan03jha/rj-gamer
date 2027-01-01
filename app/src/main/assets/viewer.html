@@ -31,6 +31,9 @@
   #counter{position:absolute;text-align:center;white-space:nowrap;line-height:1.1;pointer-events:none;transition:transform .2s}
   #num{display:block}
   #lab{display:block;font:700 .3em system-ui,sans-serif;letter-spacing:.15em}
+  #mark{position:absolute;pointer-events:none;margin:2vmin}
+  #face.big #clip{background:#000 center/cover}
+  #face.big #cam{object-fit:contain}
   [hidden]{display:none!important}
 </style>
 </head>
@@ -38,7 +41,7 @@
 <div id="stage">
   <video id="screen" autoplay muted playsinline></video>
   <div id="card"><img src="/logo.svg" alt="RJ Gamer"><div id="name">RJ GAMER</div><div id="by">RAJAN03JHA</div><div id="msg">जुड़ रहा है…</div></div>
-  <div id="face" hidden><img id="back" alt=""><div id="clip"><video id="cam" autoplay muted playsinline></video></div><img id="front" alt=""></div>
+  <div id="face" hidden><img id="back" alt=""><div id="clip"><video id="cam" autoplay muted playsinline></video></div><img id="front" alt=""><img id="mark" alt="" hidden></div>
   <div id="wait" hidden><div id="wEmoji"></div><div id="wTitle"></div><div id="wSub"></div><div id="dots"><i></i><i></i><i></i></div></div>
   <div id="counter" hidden><span id="num"></span><span id="lab"></span></div>
   <audio id="audio" autoplay></audio>
@@ -51,7 +54,7 @@ const screenV = $('screen'), cam = $('cam'), face = $('face'), card = $('card'),
 const shapes = {circle:'ellipse(50% 50%)', square:'none', rectangle:'none', rounded:'inset(0 round 18%)',
   triangle:'polygon(50% 0,100% 100%,0 100%)', hexagon:'polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%)'};
 const order = ['circle','square','rounded','rectangle','triangle','hexagon'];
-let pc, channel, timer, layout, state = {reason:'manual', camera:false};
+let pc, channel, timer, layout, held, state = {reason:'manual', camera:false};
 
 const texts = {manual:'जल्द शुरू होगा'};
 
@@ -95,7 +98,12 @@ function render() {
   const reason = state.reason;
   card.hidden = !reason;
   if (reason) msg.textContent = texts[reason] || '';
+  const big = state.big;
+  face.classList.toggle('big', !!big);
   if (!layout) return;
+  if (big) return renderBig(big, reason);
+  $('mark').hidden = true;
+  $('clip').style.backgroundImage = '';
   const h = layout.size * innerHeight, w = layout.shape === 'rectangle' ? h * 4 / 3 : h;
   const k = layout.frame ? layout.frameScale : 1, clip = shapes[layout.shape] || 'none';
   Object.assign(face.style, {width:w*k+'px', height:h*k+'px', left:layout.x*100+'%', top:layout.y*100+'%'});
@@ -112,6 +120,22 @@ function render() {
   if (!face.hidden && cam.paused) cam.play().catch(() => {});
 }
 
+function picture(path, version) { return '/' + path + '?k=' + encodeURIComponent(key) + '&v=' + version; }
+function renderBig(big, reason) {
+  const w = big.size * innerWidth, h = big.size * innerHeight, clip = shapes[big.shape] || 'none';
+  Object.assign(face.style, {width:w+'px', height:h+'px', left:big.x*100+'%', top:big.y*100+'%'});
+  Object.assign($('clip').style, {width:w+'px', height:h+'px', clipPath:clip,
+    backgroundImage: big.back ? `url("${picture('back', big.back)}")` : ''});
+  $('back').hidden = $('front').hidden = true;
+  const mark = $('mark'), src = big.logo ? picture('logoimg', big.logo) : '';
+  if (mark.getAttribute('src') !== src) src ? mark.setAttribute('src', src) : mark.removeAttribute('src');
+  mark.hidden = !src;
+  mark.style.cssText = `width:${Math.min(w, h) * big.logoSize / 100}px;${big.corner < 2 ? 'top' : 'bottom'}:0;${big.corner % 2 ? 'right' : 'left'}:0`;
+  cam.style.transform = layout.mirror ? 'scaleX(-1)' : 'none';
+  face.hidden = !state.camera || reason === 'manual' || !!(state.extras || {}).wait;
+  if (!face.hidden && cam.paused) cam.play().catch(() => {});
+}
+
 function retry(text) {
   clearTimeout(timer);
   if (pc) { pc.onconnectionstatechange = null; pc.close(); pc = null; }
@@ -123,7 +147,7 @@ function retry(text) {
 async function connect() {
   const me = pc = new RTCPeerConnection({iceServers: []});
   channel = me.createDataChannel('ctl');
-  channel.onmessage = e => { const s = JSON.parse(e.data); state = s; if (!drag) layout = s.layout; render(); };
+  channel.onmessage = e => { const s = JSON.parse(e.data); state = s; if (drag && layout) state.big = state.big && held; else layout = s.layout; held = state.big; render(); };
   const s = me.addTransceiver('video', {direction:'recvonly'});
   const c = me.addTransceiver('video', {direction:'recvonly'});
   const a = me.addTransceiver('audio', {direction:'recvonly'});
@@ -159,24 +183,31 @@ sound.onclick = () => audio.play().then(() => sound.style.display = 'none');
 
 // माउस से खींचें = जगह, पहिया = साइज़, डबल क्लिक = आकार
 let drag = false;
-function send() { render(); if (channel && channel.readyState === 'open') channel.send(JSON.stringify(layout)); }
+function send() {
+  held = state.big;
+  render();
+  if (channel && channel.readyState === 'open') channel.send(JSON.stringify(state.big ? {big: state.big} : layout));
+}
 face.addEventListener('pointerdown', e => { drag = true; face.setPointerCapture(e.pointerId); });
 face.addEventListener('pointermove', e => {
   if (!drag || !layout) return;
-  layout.x = Math.min(1, Math.max(0, e.clientX / innerWidth));
-  layout.y = Math.min(1, Math.max(0, e.clientY / innerHeight));
+  const target = state.big || layout;
+  target.x = Math.min(1, Math.max(0, e.clientX / innerWidth));
+  target.y = Math.min(1, Math.max(0, e.clientY / innerHeight));
   render();
 });
 for (const n of ['pointerup','pointercancel']) face.addEventListener(n, () => { if (drag) { drag = false; send(); } });
 face.addEventListener('wheel', e => {
   e.preventDefault();
   if (!layout) return;
-  layout.size = Math.min(.9, Math.max(.1, layout.size - Math.sign(e.deltaY) * .02));
+  const target = state.big || layout;
+  target.size = Math.min(state.big ? 1 : .9, Math.max(state.big ? .2 : .1, target.size - Math.sign(e.deltaY) * .02));
   send();
 }, {passive:false});
 face.addEventListener('dblclick', () => {
   if (!layout) return;
-  layout.shape = order[(order.indexOf(layout.shape) + 1) % order.length];
+  const target = state.big || layout;
+  target.shape = order[(order.indexOf(target.shape) + 1) % order.length];
   send();
 });
 addEventListener('resize', render);

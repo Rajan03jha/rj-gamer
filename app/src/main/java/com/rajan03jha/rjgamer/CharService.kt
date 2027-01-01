@@ -33,6 +33,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
@@ -54,6 +56,7 @@ class CharService : Service() {
     private var aspect = 1f
     private var currentWidth = 0
     private var fetching = false
+    private var checked = ""
     private val queue = ArrayDeque<String>()
     /** अभी alert में दिख रहा नाम */
     private var alert: String? = null
@@ -80,6 +83,8 @@ class CharService : Service() {
                     fetching = false
                     if (!running || !YouTubeLogin.loggedIn(this@CharService)) return@post
                     result.onSuccess { found(it) }.onFailure { status = "⚠️ ${it.message}" }
+                    checked = SimpleDateFormat("HH:mm", Locale.US).format(Date())
+                    getSystemService(NotificationManager::class.java).notify(6, notification())
                 }
             }
         }
@@ -87,18 +92,34 @@ class CharService : Service() {
 
     private fun found(list: List<Subscriber>) {
         status = if (list.isEmpty()) "✅ जुड़ा है, अभी कोई public subscriber नहीं मिला" else "✅ नए subscriber पर नज़र है"
-        val seen = store.getString("seen", null)?.split(",")?.filter { it.isNotEmpty() }
+        val seen = store.getString("seen2", null)?.split(",")?.filter { it.isNotEmpty() }
         val known = seen.orEmpty().toSet()
         val fresh = list.filter { it.id !in known }
         val edit = store.edit()
-        edit.putString("seen", (fresh.map { it.id } + seen.orEmpty()).take(500).joinToString(","))
+        edit.putString("seen2", (fresh.map { it.id } + seen.orEmpty()).take(500).joinToString(","))
         list.firstOrNull()?.let { edit.putString("lastName", it.name) }
         edit.apply()
         // पहली बार में पुराने नामों का alert नहीं
         if (seen != null) {
-            fresh.asReversed().forEach { queue.add(it.name) }
+            fresh.asReversed().forEach { queue.add(it.name); announce(it.name) }
             if (alert == null) nextAlert()
         }
+    }
+
+    /** फ़ोन की notification में भी नया नाम */
+    private fun announce(name: String) {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel("newsub", "RJ Gamer नया subscriber", NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { setSound(null, null) }
+        )
+        val note = Notification.Builder(this, "newsub")
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("🎉 नया subscriber")
+            .setContentText(name)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(100 + (name.hashCode() and 0xFFF), note)
     }
 
     private fun nextAlert() {
@@ -124,7 +145,8 @@ class CharService : Service() {
             return
         }
         val line = store.getString("speakText", "Thank you {name}, subscribe करने के लिए धन्यवाद").orEmpty()
-        speech?.speak(line.replace("{name}", name), TextToSpeech.QUEUE_FLUSH, null, "thanks")
+        val result = speech?.speak(line.replace("{name}", name), TextToSpeech.QUEUE_FLUSH, null, "thanks")
+        if (result == TextToSpeech.ERROR) status = "⚠️ आवाज़ नहीं चली: फ़ोन की Text-to-speech सेटिंग जाँचें"
     }
 
     private val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -133,7 +155,7 @@ class CharService : Service() {
             status = ""
             main.post(poll)
         }
-        if (key != "seen" && key?.startsWith("pos") != true) refresh()
+        if (key != "seen" && key != "seen2" && key?.startsWith("pos") != true) refresh()
     }
 
     private val waitListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -153,7 +175,11 @@ class CharService : Service() {
                     status = "⚠️ फ़ोन की बोलने वाली आवाज़ (Text-to-speech) चालू नहीं है"
                     return@post
                 }
-                speech?.language = Locale("hi", "IN")
+                // हिंदी आवाज़ फ़ोन में न हो तो English / फ़ोन की अपनी भाषा, वरना चुप रह जाता है
+                val engine = speech ?: return@post
+                val found = listOf(Locale("hi", "IN"), Locale("en", "IN"), Locale.getDefault())
+                    .any { engine.setLanguage(it) >= TextToSpeech.LANG_AVAILABLE }
+                if (!found) status = "⚠️ फ़ोन में बोलने की आवाज़ डाउनलोड नहीं है (Settings → Text-to-speech)"
                 speechReady = true
                 unsaid?.let { say(it) }
                 unsaid = null
@@ -201,7 +227,13 @@ class CharService : Service() {
         return Notification.Builder(this, "character")
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("RJ Gamer कैरेक्टर चालू है")
-            .setContentText("बदलने के लिए दबाएँ")
+            .setContentText(
+                when {
+                    !YouTubeLogin.loggedIn(this) -> "⚠️ YouTube login नहीं है: नए नाम नहीं आएँगे"
+                    status.isEmpty() -> "बदलने के लिए दबाएँ"
+                    else -> "$status ($checked)"
+                }
+            )
             .setContentIntent(open)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

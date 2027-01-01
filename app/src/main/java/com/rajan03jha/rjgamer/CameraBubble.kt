@@ -41,6 +41,8 @@ class CameraBubble(private val context: Context, egl: EglBase.Context) {
     private var loadedFrame = 0L
     private var params: WindowManager.LayoutParams? = null
     private var layout = FaceLayout()
+    private val egl = egl
+    @Volatile private var big: BigCamera? = null
 
     private val prefs = Prefs(context)
     // फ़ोन घुमाने पर उस दिशा की सेव की हुई जगह पर जाएँ
@@ -75,7 +77,10 @@ class CameraBubble(private val context: Context, egl: EglBase.Context) {
     }
 
     /** camera thread से */
-    fun onFrame(frame: VideoFrame) = renderer.onFrame(frame)
+    fun onFrame(frame: VideoFrame) {
+        val large = big
+        if (large != null) large.onFrame(frame) else renderer.onFrame(frame)
+    }
 
     private fun sizeFor(l: FaceLayout): Pair<Int, Int> {
         val m = context.resources.displayMetrics
@@ -89,6 +94,18 @@ class CameraBubble(private val context: Context, egl: EglBase.Context) {
     fun show(l: FaceLayout) {
         layout = l
         if (!Settings.canDrawOverlays(context)) return
+        // बड़ा कैमरा चालू हो तो छोटा हटा दें, वरना उल्टा
+        if (prefs.big) {
+            view?.let { runCatching { windows.removeViewImmediate(it) } }
+            view = null
+            loadedFrame = 0L
+            (big ?: BigCamera(context, egl).also { big = it }).show(l.mirror)
+            return
+        }
+        big?.let {
+            big = null
+            it.release()
+        }
         val (w, h) = sizeFor(l)
         val scale = if (l.frame != 0L) l.frameScale else 1f
         val outerW = (w * scale).toInt()
@@ -227,6 +244,8 @@ class CameraBubble(private val context: Context, egl: EglBase.Context) {
         context.unregisterComponentCallbacks(rotation)
         view?.let { runCatching { windows.removeViewImmediate(it) } }
         view = null
+        big?.release()
+        big = null
         renderer.release()
     }
 }

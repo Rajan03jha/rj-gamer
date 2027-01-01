@@ -94,6 +94,9 @@ class MainActivity : Activity() {
         button("✖ बंद करें") { stopService(Intent(this, StreamService::class.java)) }
         button("🤳 सिर्फ़ कैमरा चालू करें (बिना OBS)") { startCameraOnly() }
         button("सिर्फ़ कैमरा बंद करें") { stopCameraOnly() }
+        button("📺 बड़ा कैमरा (बात करने के लिए, पूरी स्क्रीन तक)") {
+            startActivity(Intent(this, BigCamActivity::class.java))
+        }
         button("🏷️ बैनर (ऊपर / नीचे, लॉक के साथ)") { startActivity(Intent(this, BannerActivity::class.java)) }
         camLock = toggle("🔒 कैमरा लॉक (उँगली लगने पर न हिले)", prefs.cameraLocked) { prefs.cameraLocked = it }
         button("🔢 काउंटर, 💬 comments और ⏸ वेटिंग") { startActivity(Intent(this, ExtrasActivity::class.java)) }

@@ -21,7 +21,7 @@ class WebServer(
     private val page: ByteArray,
     private val logo: ByteArray,
     private val key: () -> String,
-    private val frame: () -> ByteArray?,
+    private val picture: (name: String) -> ByteArray?,
     private val answer: (offer: String) -> String?,
 ) {
     private var server: ServerSocket? = null
@@ -88,9 +88,9 @@ class WebServer(
         when {
             method == "GET" && path == "/" -> send(socket, 200, "text/html; charset=utf-8", page)
             method == "GET" && path == "/logo.svg" -> send(socket, 200, "image/svg+xml", logo)
-            method == "GET" && path == "/frame" -> {
+            method == "GET" && (path == "/frame" || path == "/back" || path == "/logoimg") -> {
                 val given = query.split("&").firstOrNull { it.startsWith("k=") }?.substring(2) ?: ""
-                val image = if (MessageDigest.isEqual(given.toByteArray(), key().toByteArray())) frame() else null
+                val image = if (MessageDigest.isEqual(given.toByteArray(), key().toByteArray())) picture(path.drop(1)) else null
                 if (image == null) send(socket, 404, "text/plain", "not found".toByteArray())
                 else send(socket, 200, "image/png", image)
             }

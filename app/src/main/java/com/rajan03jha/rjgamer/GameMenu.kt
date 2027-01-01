@@ -121,6 +121,11 @@ class GameMenu(private val service: Context) {
         if (!StreamService.running) {
             row("तैरता कैमरा", CamOnlyService.running) { start(CamToggleActivity::class.java) }
         }
+        row("📺 बड़ा कैमरा", Prefs(service).big) {
+            Prefs(service).big = it
+            if (it && !StreamService.running && !CamOnlyService.running) start(CamToggleActivity::class.java)
+        }
+        button("⚙️ बड़े कैमरे की सेटिंग") { start(BigCamActivity::class.java) }
         row("🔒 कैमरा लॉक", Prefs(service).cameraLocked) { Prefs(service).cameraLocked = it }
 
         section("🏷️ बैनर")

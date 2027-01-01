@@ -57,6 +57,22 @@ class StreamService : Service() {
         handler.post { apply() }
     }
 
+    // बड़ा कैमरा चालू / बंद / बदला
+    private val bigListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (running && (key == "cameraLocked" || key?.startsWith("big") == true)) {
+            showBubble()
+            handler.post {
+                if (key == "big") {
+                    val (w, h) = cameraFormat()
+                    cameraCapturer?.changeCaptureFormat(w, h, 30)
+                    closePeer() // लैपटॉप दोबारा जुड़कर नई quality लेगा
+                } else sendState()
+            }
+        }
+    }
+
+    private fun cameraFormat() = if (prefs.big) 1280 to 720 else 640 to 480
+
     private var egl: EglBase? = null
     private var adm: AudioDeviceModule? = null
     private var factory: PeerConnectionFactory? = null
@@ -95,6 +111,7 @@ class StreamService : Service() {
         handler = Handler(thread.looper)
         extras = Extras(this)
         extras.store.registerOnSharedPreferenceChangeListener(extrasListener)
+        getSharedPreferences("rj", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(bigListener)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -258,7 +275,15 @@ class StreamService : Service() {
             assets.open("viewer.html").readBytes(),
             assets.open("logo.svg").readBytes(),
             { prefs.key },
-            { java.io.File(filesDir, FRAME_FILE).takeIf { it.isFile }?.readBytes() },
+            { name ->
+                val file = when (name) {
+                    "frame" -> FRAME_FILE
+                    "back" -> BIG_BACK_FILE
+                    "logoimg" -> BIG_LOGO_FILE
+                    else -> null
+                }
+                file?.let { java.io.File(filesDir, it) }?.takeIf { it.isFile }?.readBytes()
+            },
             ::answerOffer,
         ).also { it.start() }
         apply()
@@ -298,7 +323,8 @@ class StreamService : Service() {
             }
         }
         capturer.initialize(cameraHelper, applicationContext, observer)
-        capturer.startCapture(640, 480, 30) // छोटा रखा है ताकि गेम पर बोझ न पड़े
+        val (cw, ch) = cameraFormat() // गेम के समय छोटा, ताकि बोझ न पड़े
+        capturer.startCapture(cw, ch, 30)
         cameraCapturer = capturer
         cameraTrack = f.createVideoTrack("cam", source)
         bubble = CameraBubble(this, eglBase.eglBaseContext)
@@ -327,7 +353,8 @@ class StreamService : Service() {
             } else {
                 capturer.stopCapture()
                 cameraStatus = "खुल रहा है…"
-                capturer.startCapture(640, 480, 30)
+                val (cw, ch) = cameraFormat()
+                capturer.startCapture(cw, ch, 30)
                 showBubble()
             }
         }.onFailure { cameraStatus = "Error: ${it.message}" }
@@ -385,6 +412,7 @@ class StreamService : Service() {
             .put("reason", reason)
             .put("camera", cameraTrack != null)
         val screen = getSystemService(android.view.WindowManager::class.java).maximumWindowMetrics.bounds
+        if (prefs.big) json.put("big", prefs.bigViewer())
         json.put("extras", extras.viewerState(ExtrasService.running, screen.width(), screen.height()))
         dc.send(DataChannel.Buffer(ByteBuffer.wrap(json.toString().toByteArray()), false))
     }
@@ -509,7 +537,7 @@ class StreamService : Service() {
             val screen = track === screenTrack
             params.degradationPreference = RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE
             params.encodings.forEach {
-                it.maxBitrateBps = if (screen) quality.bitrate else 1_000_000
+                it.maxBitrateBps = if (screen) quality.bitrate else if (prefs.big) 4_000_000 else 1_000_000
                 it.maxFramerate = if (screen) quality.fps else 30
             }
             t.sender.parameters = params
@@ -536,7 +564,12 @@ class StreamService : Service() {
                 if (buffer.data.remaining() > 2000) return
                 val bytes = ByteArray(buffer.data.remaining()).also { buffer.data.get(it) }
                 handler.post {
-                    runCatching { prefs.layout = FaceLayout.fromJson(JSONObject(String(bytes))) }
+                    runCatching {
+                        val json = JSONObject(String(bytes))
+                        val large = json.optJSONObject("big")
+                        if (large != null) prefs.saveBigViewer(large)
+                        else prefs.layout = FaceLayout.fromJson(json)
+                    }
                     showBubble()
                 }
             }
@@ -547,6 +580,7 @@ class StreamService : Service() {
     override fun onDestroy() {
         running = false
         extras.store.unregisterOnSharedPreferenceChangeListener(extrasListener)
+        getSharedPreferences("rj", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(bigListener)
         server?.stop()
         modeListener?.let { getSystemService(AudioManager::class.java).removeOnModeChangedListener(it) }
         val oldBubble = bubble

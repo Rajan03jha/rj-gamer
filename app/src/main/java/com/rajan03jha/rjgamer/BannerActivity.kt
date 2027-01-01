@@ -5,8 +5,6 @@ import android.app.Activity
 import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -24,6 +22,7 @@ import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
+import kotlin.concurrent.thread
 
 /** बैनर बनाने और बदलने की स्क्रीन */
 class BannerActivity : Activity() {
@@ -71,7 +70,7 @@ class BannerActivity : Activity() {
             textMode.visibility = if (mode == 0) View.VISIBLE else View.GONE
             photoMode.visibility = if (mode == 1) View.VISIBLE else View.GONE
         }
-        spinner(listOf("✏️ लिखावट (Text)", "🖼 फ़ोटो अपलोड (Upload)"), prefs.mode(slot)) {
+        spinner(listOf("✏️ लिखावट (Text)", "🖼 फ़ोटो / GIF / वीडियो"), prefs.mode(slot)) {
             prefs.set("mode$slot", it)
             showMode(it)
         }
@@ -110,16 +109,17 @@ class BannerActivity : Activity() {
             seek(10, 40, prefs.textSize(slot)) { prefs.set("size$slot", it) }
         }
         into(photoMode) {
-            button("🖼 फ़ोटो चुनें") {
-                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+            button("🖼 फ़ोटो, GIF या वीडियो चुनें") {
+                val pick = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("image/*", "video/*"))
                 @Suppress("DEPRECATION")
                 startActivityForResult(pick, slot)
             }
-            button("फ़ोटो हटाएँ") {
+            button("फ़ोटो / वीडियो हटाएँ") {
                 prefs.imageFile(slot).delete()
                 prefs.set("image$slot", 0L)
             }
-            text("फ़ोटो न चुनी हो तो लिखावट वाला बैनर ही दिखेगा।", 13f)
+            text("कुछ न चुना हो तो लिखावट वाला बैनर ही दिखेगा। वीडियो बिना आवाज़ के घूमता है। साइज़: बैनर के कोने का ⤡ खींचें या दो उँगली से।", 13f)
         }
     }
 
@@ -171,19 +171,15 @@ class BannerActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         val uri = data?.data ?: return
         if (resultCode != RESULT_OK || requestCode !in 0..1) return
-        try {
-            val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { decoder, info, _ ->
-                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                val f = minOf(1f, 1280f / maxOf(info.size.width, info.size.height))
-                decoder.setTargetSize(
-                    maxOf(1, (info.size.width * f).toInt()), maxOf(1, (info.size.height * f).toInt())
-                )
+        toast("लग रहा है…")
+        thread {
+            val video = runCatching { saveMedia(this, uri, prefs.imageFile(requestCode)) }.getOrNull()
+            runOnUiThread {
+                if (video == null) return@runOnUiThread toast("यह फ़ाइल नहीं खुली, दूसरी चुनें")
+                prefs.set("video$requestCode", video)
+                prefs.set("image$requestCode", System.currentTimeMillis())
+                toast("लग गया")
             }
-            prefs.imageFile(requestCode).outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            prefs.set("image$requestCode", System.currentTimeMillis())
-            toast("फ़ोटो लग गई")
-        } catch (e: Exception) {
-            toast("यह तस्वीर नहीं खुली, दूसरी चुनें")
         }
     }
 

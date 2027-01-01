@@ -43,6 +43,82 @@ class Prefs(context: Context) {
         p.edit().putFloat("bubbleX$key", x).putFloat("bubbleY$key", y).apply()
     }
 
+    // ---- बड़ा कैमरा ----
+    var big: Boolean
+        get() = p.getBoolean("big", false)
+        set(v) = p.edit().putBoolean("big", v).apply()
+
+    var bigFit: Boolean
+        get() = p.getBoolean("bigFit", true)
+        set(v) = p.edit().putBoolean("bigFit", v).apply()
+
+    var bigShape: String
+        get() = p.getString("bigShape", "rectangle")!!
+        set(v) = p.edit().putString("bigShape", v).apply()
+
+    var bigBack: Long
+        get() = p.getLong("bigBack", 0L)
+        set(v) = p.edit().putLong("bigBack", v).apply()
+
+    var bigLogo: Long
+        get() = p.getLong("bigLogo", 0L)
+        set(v) = p.edit().putLong("bigLogo", v).apply()
+
+    var bigLogoCorner: Int
+        get() = p.getInt("bigLogoCorner", 1)
+        set(v) = p.edit().putInt("bigLogoCorner", v).apply()
+
+    var bigLogoSize: Int
+        get() = p.getInt("bigLogoSize", 25)
+        set(v) = p.edit().putInt("bigLogoSize", v).apply()
+
+    private fun side(landscape: Boolean) = if (landscape) "Land" else "Port"
+
+    /** चौड़ाई, ऊँचाई: स्क्रीन का हिस्सा (1 = पूरी) */
+    fun bigSize(landscape: Boolean): Pair<Float, Float> {
+        val key = side(landscape)
+        return p.getFloat("bigW$key", if (landscape) 0.5f else 0.9f) to
+            p.getFloat("bigH$key", if (landscape) 0.9f else 0.6f)
+    }
+
+    fun saveBigSize(landscape: Boolean, w: Float, h: Float) {
+        val key = side(landscape)
+        p.edit().putFloat("bigW$key", w).putFloat("bigH$key", h).apply()
+    }
+
+    fun resetBigSize(landscape: Boolean) {
+        val key = side(landscape)
+        p.edit().remove("bigW$key").remove("bigH$key").apply()
+    }
+
+    fun bigPosition(landscape: Boolean): Pair<Float, Float> {
+        val key = side(landscape)
+        return p.getFloat("bigX$key", 0.5f) to p.getFloat("bigY$key", 0.5f)
+    }
+
+    fun saveBigPosition(landscape: Boolean, x: Float, y: Float) {
+        val key = side(landscape)
+        p.edit().putFloat("bigX$key", x).putFloat("bigY$key", y).apply()
+    }
+
+    /** OBS वाली स्क्रीन पर बड़े कैमरे की जगह और साइज़ */
+    fun bigViewer(): JSONObject = JSONObject()
+        .put("shape", bigShape)
+        .put("x", p.getFloat("bigObsX", 0.5f).toDouble()).put("y", p.getFloat("bigObsY", 0.5f).toDouble())
+        .put("size", p.getFloat("bigObsSize", 1f).toDouble())
+        .put("back", bigBack).put("logo", bigLogo).put("corner", bigLogoCorner).put("logoSize", bigLogoSize)
+
+    /** लैपटॉप से खिसकाने / साइज़ बदलने पर */
+    fun saveBigViewer(o: JSONObject) {
+        fun num(name: String, def: Float, min: Float) =
+            o.optDouble(name, def.toDouble()).toFloat().let { if (it.isNaN()) def else it.coerceIn(min, 1f) }
+        val edit = p.edit()
+            .putFloat("bigObsX", num("x", 0.5f, 0f)).putFloat("bigObsY", num("y", 0.5f, 0f))
+            .putFloat("bigObsSize", num("size", 1f, 0.2f))
+        o.optString("shape").takeIf { it in FaceLayout.SHAPES }?.let { edit.putString("bigShape", it) }
+        edit.apply()
+    }
+
     var gameAudio: Boolean
         get() = p.getBoolean("gameAudio", true)
         set(v) = p.edit().putBoolean("gameAudio", v).apply()

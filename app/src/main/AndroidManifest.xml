@@ -59,6 +59,9 @@
             android:exported="false"
             android:foregroundServiceType="camera" />
         <activity
+            android:name=".BigCamActivity"
+            android:exported="false" />
+        <activity
             android:name=".BannerActivity"
             android:exported="false" />
         <service

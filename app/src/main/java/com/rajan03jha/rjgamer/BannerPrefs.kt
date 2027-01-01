@@ -19,10 +19,11 @@ class BannerPrefs(private val context: Context) {
     fun textSize(slot: Int) = store.getInt("size$slot", 18)
     /** फ़ोन की छोटी भुजा का कितना प्रतिशत चौड़ा */
     fun width(slot: Int) = store.getInt("width$slot", 90)
-    /** 0 = लिखावट, 1 = अपलोड की हुई फ़ोटो */
+    /** 0 = लिखावट, 1 = अपलोड की हुई फ़ोटो / GIF / वीडियो */
     fun mode(slot: Int) = store.getInt("mode$slot", 0)
     fun image(slot: Int) = store.getLong("image$slot", 0L)
     fun imageFile(slot: Int) = File(context.filesDir, "banner$slot.png")
+    fun video(slot: Int) = store.getBoolean("video$slot", false)
 
     fun set(key: String, value: Boolean) = store.edit().putBoolean(key, value).apply()
     fun set(key: String, value: Int) = store.edit().putInt(key, value).apply()
