@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.SharedPreferences
 import android.content.pm.ServiceInfo
 import android.content.res.Configuration
@@ -119,7 +120,14 @@ class CharService : Service() {
             .setContentText(name)
             .setAutoCancel(true)
             .build()
-        manager.notify(100 + (name.hashCode() and 0xFFF), note)
+        // Android 13+ पर notification permission न हो तो service crash न हो।
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED ||
+            !manager.areNotificationsEnabled()) {
+            status = "⚠️ नए subscriber के notification के लिए Notifications permission चालू करें"
+            return
+        }
+        runCatching { manager.notify(100 + (name.hashCode() and 0xFFF), note) }
+            .onFailure { status = "⚠️ Notification नहीं दिखा: ${it.message}" }
     }
 
     private fun nextAlert() {
@@ -145,7 +153,10 @@ class CharService : Service() {
             return
         }
         val line = store.getString("speakText", "Thank you {name}, subscribe करने के लिए धन्यवाद").orEmpty()
-        val result = speech?.speak(line.replace("{name}", name), TextToSpeech.QUEUE_FLUSH, null, "thanks")
+        // कई नए subscribers जल्दी आएँ तो हर Thank You क्रम से पूरा बोले।
+        val result = speech?.speak(
+            line.replace("{name}", name), TextToSpeech.QUEUE_ADD, null, "thanks-${System.nanoTime()}"
+        )
         if (result == TextToSpeech.ERROR) status = "⚠️ आवाज़ नहीं चली: फ़ोन की Text-to-speech सेटिंग जाँचें"
     }
 
@@ -159,7 +170,11 @@ class CharService : Service() {
     }
 
     private val waitListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == "waiting") refresh()
+        if (key == "waiting") {
+            refresh()
+            // Waiting screen हटते ही रुके हुए subscriber alerts फिर शुरू करें।
+            if (!extras.waiting && alert == null && queue.isNotEmpty()) nextAlert()
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
